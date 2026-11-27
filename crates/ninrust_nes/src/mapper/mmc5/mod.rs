@@ -17,6 +17,8 @@ mod state;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod tests_chr;
+#[cfg(test)]
 mod tests_ppu;
 
 use ninrust_core::error::CoreResult;

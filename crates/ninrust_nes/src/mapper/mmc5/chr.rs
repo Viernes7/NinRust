@@ -23,6 +23,11 @@ impl Mmc5 {
         usize::from(self.chr_upper & 3) << 6
     }
 
+    /// True once any $5128-$512B register holds a non-zero value.
+    pub(super) fn set_b_loaded(&self) -> bool {
+        self.chr_b.iter().any(|&v| v != 0)
+    }
+
     /// Whether a pattern fetch of `kind` reads CHR set B ($5128-$512B).
     ///
     /// With 8x16 sprites the hardware rule applies: background uses B,
@@ -34,8 +39,20 @@ impl Mmc5 {
     /// emulator-compatibility choice, not documented hardware behaviour:
     /// some homebrew developed on such emulators writes only the B set
     /// and expects the background to use it.
+    ///
+    /// On top of that, with 8x8 sprites a background fetch (one that is not
+    /// served by extended attributes or the vertical split, which are
+    /// handled in `read_pattern`) reads set B as soon as the B set has been
+    /// loaded, i.e. any of $5128-$512B is non-zero (they are zero at power
+    /// on). This is a compatibility heuristic for "Rom City Rampage", whose
+    /// text font lives in set B while the game keeps rewriting set A every
+    /// frame; it is NOT hardware behaviour. Sprites and $2007 accesses keep
+    /// following the last-written set. Only saved fields are inspected.
     fn uses_set_b(&self, kind: FetchKind) -> bool {
         if !self.sprites_16 {
+            if kind == FetchKind::Background && self.set_b_loaded() {
+                return true;
+            }
             return self.last_set_b;
         }
         match kind {

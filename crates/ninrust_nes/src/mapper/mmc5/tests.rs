@@ -140,11 +140,10 @@ fn both_sets() -> (Mmc5, CartMemory) {
 }
 
 #[test]
-fn chr_sprites_8x8_last_write_a_uses_a_everywhere() {
+fn chr_sprites_8x8_last_write_a_uses_a_for_sprites_and_cpu() {
+    // Background fetches are covered by `tests_chr` (Rom City Rampage rule).
     let (mut m, mut mem) = both_sets();
     w(&mut m, &mut mem, 0x5120, 10);
-    assert_eq!(pattern(&mut m, &mut mem, 0x0400, FetchKind::Background), 11);
-    assert_eq!(pattern(&mut m, &mut mem, 0x1400, FetchKind::Background), 15);
     assert_eq!(pattern(&mut m, &mut mem, 0x1400, FetchKind::Sprite), 15);
     assert_eq!(pattern(&mut m, &mut mem, 0x0400, FetchKind::Cpu), 11);
 }
@@ -163,9 +162,13 @@ fn chr_sprites_8x8_last_write_b_uses_b_everywhere() {
     );
     assert_eq!(pattern(&mut m, &mut mem, 0x1400, FetchKind::Sprite), 101);
     assert_eq!(pattern(&mut m, &mut mem, 0x0800, FetchKind::Cpu), 102);
-    // Writing A again switches everything back to A.
+    // Writing A again switches sprites back to A; the background stays on
+    // B because B has been loaded (see `tests_chr`).
     w(&mut m, &mut mem, 0x5122, 50);
-    assert_eq!(pattern(&mut m, &mut mem, 0x0800, FetchKind::Background), 50);
+    assert_eq!(
+        pattern(&mut m, &mut mem, 0x0800, FetchKind::Background),
+        102
+    );
     assert_eq!(pattern(&mut m, &mut mem, 0x0800, FetchKind::Sprite), 50);
 }
 
