@@ -131,6 +131,37 @@ pub fn battery_load_failed(reason: &str) -> String {
     format!("Could not load the battery save: {reason}")
 }
 
+// ----- Replays (F4) -----
+
+/// Dialog title for opening a replay.
+pub const OPEN_REPLAY_TITLE: &str = "Play replay";
+/// Info when a recording starts.
+pub const RECORDING_STARTED: &str = "Recording started.";
+
+/// Info after a recording was written.
+pub fn recording_saved(path: &str, frames: u32, frame_crc32: u32) -> String {
+    format!("Recording saved: {frames} frames, final frame CRC {frame_crc32:08X}, \"{path}\".")
+}
+
+/// Info when a replay starts playing.
+pub fn playback_started(frames: u32) -> String {
+    format!("Playing replay: {frames} frames.")
+}
+
+/// Info when a replay ends.
+pub fn playback_finished(frames: u32, frame_crc32: u32) -> String {
+    format!("Replay finished: {frames} frames, final frame CRC {frame_crc32:08X}.")
+}
+
+/// Error when a replay could not be recorded, written or played.
+pub fn replay_failed(reason: &str) -> String {
+    format!("Replay failed: {reason}")
+}
+
+/// Usage error: `--input` cannot be combined with `--load-state`.
+pub const INPUT_WITH_LOAD_STATE: &str =
+    "--input cannot be combined with --load-state: the replay has its own start state.";
+
 #[cfg(test)]
 mod tests {
     use super::*;

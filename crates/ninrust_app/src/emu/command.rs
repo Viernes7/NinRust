@@ -29,7 +29,22 @@ pub enum EmuCommand {
         /// Source file.
         path: PathBuf,
     },
-    /// Terminates the emulation thread (battery RAM is flushed first).
+    /// Starts recording a replay that will be written to `path`: the current
+    /// state is captured and every following frame's input is stored.
+    StartRecording {
+        /// Destination `.rpl` file.
+        path: PathBuf,
+    },
+    /// Stops the current recording and writes its file.
+    StopRecording,
+    /// Loads the replay at `path`, restores its start state and drives the
+    /// input from it until its last frame.
+    PlayReplay {
+        /// Source `.rpl` file.
+        path: PathBuf,
+    },
+    /// Terminates the emulation thread (battery RAM and an active recording
+    /// are written first).
     Quit,
 }
 
@@ -44,4 +59,27 @@ pub enum EmuEvent {
     StateSaved(u8),
     /// The save state of this slot was restored.
     StateLoaded(u8),
+    /// A recording started.
+    RecordingStarted,
+    /// A recording was written to disk.
+    RecordingSaved {
+        /// Written file.
+        path: PathBuf,
+        /// Recorded frames.
+        frames: u32,
+        /// CRC-32 of the frame after the last recorded frame was emulated.
+        frame_crc32: u32,
+    },
+    /// Playback of a replay started.
+    PlaybackStarted {
+        /// Frames in the replay.
+        frames: u32,
+    },
+    /// Playback reached the end of the replay (or was interrupted).
+    PlaybackFinished {
+        /// Frames played.
+        frames: u32,
+        /// CRC-32 of the last played frame.
+        frame_crc32: u32,
+    },
 }

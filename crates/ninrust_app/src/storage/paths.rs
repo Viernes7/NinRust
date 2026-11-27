@@ -78,6 +78,7 @@ impl AppPaths {
             self.root.clone(),
             self.saves_dir.clone(),
             self.states_dir(),
+            self.replays_dir(),
             self.logs_dir(),
         ];
         for dir in dirs {
@@ -96,6 +97,17 @@ impl AppPaths {
     pub fn state_file(&self, rom_stem: &str, slot: u8) -> PathBuf {
         self.states_dir()
             .join(format!("{}.{}.state", sanitize_file_stem(rom_stem), slot))
+    }
+
+    /// Folder for input replays.
+    pub fn replays_dir(&self) -> PathBuf {
+        self.root.join("replays")
+    }
+
+    /// Replay path for a ROM stem, made unique by a Unix timestamp in seconds.
+    pub fn replay_file(&self, rom_stem: &str, unix_secs: u64) -> PathBuf {
+        self.replays_dir()
+            .join(format!("{}-{unix_secs}.rpl", sanitize_file_stem(rom_stem)))
     }
 }
 

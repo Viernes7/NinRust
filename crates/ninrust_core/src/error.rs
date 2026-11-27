@@ -36,6 +36,9 @@ pub enum CoreError {
     /// The save state data is damaged or truncated.
     #[error("Save state corrupted: {0}")]
     StateCorrupted(String),
+    /// The replay file is damaged, truncated or of an unknown version.
+    #[error("Invalid replay: {0}")]
+    InvalidReplay(String),
 }
 
 /// Result alias using [`CoreError`].

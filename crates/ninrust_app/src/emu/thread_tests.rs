@@ -104,3 +104,85 @@ fn shutdown_flushes_dirty_battery() {
     let _: &Path = path.as_path();
     assert_eq!(std::fs::read(&path).unwrap(), vec![4, 5, 6]);
 }
+
+fn wait_event(h: &EmuHandle, pred: impl Fn(&EmuEvent) -> bool) -> Option<EmuEvent> {
+    let start = Instant::now();
+    while start.elapsed() < Duration::from_secs(3) {
+        match h.try_event() {
+            Some(e) if pred(&e) => return Some(e),
+            Some(_) => {}
+            None => std::thread::sleep(Duration::from_millis(5)),
+        }
+    }
+    None
+}
+
+fn record_short(h: &EmuHandle, path: &Path) -> (u32, u32) {
+    h.send(EmuCommand::StartRecording {
+        path: path.to_path_buf(),
+    });
+    assert!(wait_event(h, |e| *e == EmuEvent::RecordingStarted).is_some());
+    for i in 0..4u16 {
+        let mut input = InputState::new();
+        input.set_mask(0, 1 << (i % 3));
+        h.send(EmuCommand::SetInput(input));
+        let n = number(h);
+        assert!(wait_until(h, n + 10));
+    }
+    h.send(EmuCommand::StopRecording);
+    match wait_event(h, |e| matches!(e, EmuEvent::RecordingSaved { .. })) {
+        Some(EmuEvent::RecordingSaved {
+            frames,
+            frame_crc32,
+            ..
+        }) => (frames, frame_crc32),
+        other => panic!("unexpected {other:?}"),
+    }
+}
+
+#[test]
+fn record_then_playback_is_deterministic() {
+    let path = tmp("a.rpl");
+    let h = EmuHandle::spawn(test_pattern(), None, None).expect("spawn");
+    let (frames, crc) = record_short(&h, &path);
+    assert!(frames > 0);
+    let data = std::fs::read(&path).expect("file");
+    assert_eq!(
+        ninrust_core::Replay::decode(&data).expect("decode").len(),
+        frames as usize
+    );
+    h.send(EmuCommand::PlayReplay { path });
+    let started = wait_event(&h, |e| matches!(e, EmuEvent::PlaybackStarted { .. }));
+    assert_eq!(started, Some(EmuEvent::PlaybackStarted { frames }));
+    match wait_event(&h, |e| matches!(e, EmuEvent::PlaybackFinished { .. })) {
+        Some(EmuEvent::PlaybackFinished {
+            frames: f,
+            frame_crc32,
+        }) => {
+            assert_eq!(f, frames);
+            assert_eq!(frame_crc32, crc);
+        }
+        other => panic!("unexpected {other:?}"),
+    }
+}
+
+#[test]
+fn play_missing_replay_gives_error() {
+    let h = EmuHandle::spawn(test_pattern(), None, None).expect("spawn");
+    h.send(EmuCommand::PlayReplay {
+        path: tmp("nope.rpl"),
+    });
+    assert!(matches!(next_event(&h), Some(EmuEvent::Error(_))));
+}
+
+#[test]
+fn quit_while_recording_writes_file() {
+    let path = tmp("quit.rpl");
+    let _ = std::fs::remove_file(&path);
+    let mut h = EmuHandle::spawn(test_pattern(), None, None).expect("spawn");
+    h.send(EmuCommand::StartRecording { path: path.clone() });
+    assert!(wait_until(&h, 5));
+    h.shutdown();
+    let data = std::fs::read(&path).expect("file");
+    assert!(ninrust_core::Replay::decode(&data).is_ok());
+}

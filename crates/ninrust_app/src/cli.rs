@@ -13,6 +13,8 @@ pub struct HeadlessOptions {
     pub rom: Option<PathBuf>,
     /// Number of frames to run.
     pub frames: u64,
+    /// True when `--frames` was given explicitly.
+    pub frames_explicit: bool,
     /// Input replay file.
     pub input: Option<PathBuf>,
     /// Destination of the last frame as PPM.
@@ -32,6 +34,7 @@ impl Default for HeadlessOptions {
         Self {
             rom: None,
             frames: 60,
+            frames_explicit: false,
             input: None,
             dump_frame: None,
             print_hash: false,
@@ -109,7 +112,10 @@ where
                 let raw = raw.to_string_lossy().into_owned();
                 match raw.parse::<u64>() {
                     Ok(0) => return usage_err(texts::FRAMES_ZERO.into()),
-                    Ok(n) => opts.frames = n,
+                    Ok(n) => {
+                        opts.frames = n;
+                        opts.frames_explicit = true;
+                    }
                     Err(_) => return usage_err(texts::bad_number("--frames", &raw)),
                 }
                 headless_flag.get_or_insert("--frames");
@@ -156,6 +162,9 @@ where
         return Ok(Command::Inspect(dir));
     }
     if headless {
+        if opts.input.is_some() && opts.load_state.is_some() {
+            return usage_err(texts::INPUT_WITH_LOAD_STATE.into());
+        }
         opts.rom = positional;
         return Ok(Command::Headless(opts));
     }
@@ -193,6 +202,7 @@ mod tests {
         let c = p(&["--headless", "--frames", "10", "--print-hash"]).unwrap();
         let expected = HeadlessOptions {
             frames: 10,
+            frames_explicit: true,
             print_hash: true,
             ..HeadlessOptions::default()
         };
@@ -214,8 +224,30 @@ mod tests {
     }
 
     #[test]
+    fn input_flag_keeps_frames_implicit() {
+        let Command::Headless(o) = p(&["--headless", "--input", "r.nrr"]).unwrap() else {
+            panic!("headless expected");
+        };
+        assert!(!o.frames_explicit && o.input.is_some());
+    }
+
+    #[test]
     fn usage_errors() {
         assert!(is_usage(p(&["--headless", "--frames", "0"])));
+        assert!(is_usage(p(&[
+            "--headless",
+            "--input",
+            "a",
+            "--load-state",
+            "b"
+        ])));
+        assert!(is_usage(p(&[
+            "--headless",
+            "--load-state",
+            "b",
+            "--input",
+            "a"
+        ])));
         assert!(is_usage(p(&["--headless", "--frames", "abc"])));
         assert!(is_usage(p(&["--headless", "--frames"])));
         assert!(is_usage(p(&["--bogus"])));

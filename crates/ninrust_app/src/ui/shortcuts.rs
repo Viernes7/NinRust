@@ -25,6 +25,8 @@ pub enum UiAction {
     PrevSlot,
     /// Select the next slot.
     NextSlot,
+    /// Start or stop recording a replay.
+    ToggleRecording,
 }
 
 /// Shortcut of "Open ROM".
@@ -49,8 +51,11 @@ pub const NEXT_SLOT: KeyboardShortcut = KeyboardShortcut::new(Modifiers::NONE, K
 /// Shortcut of "Load state".
 pub const LOAD_STATE: KeyboardShortcut = KeyboardShortcut::new(Modifiers::NONE, Key::F8);
 
-/// Every binding; F2 is still reserved for a later phase.
-pub const TABLE: [(UiAction, KeyboardShortcut); 10] = [
+/// Shortcut of "Start/Stop recording".
+pub const RECORD: KeyboardShortcut = KeyboardShortcut::new(Modifiers::NONE, Key::F2);
+
+/// Every binding.
+pub const TABLE: [(UiAction, KeyboardShortcut); 11] = [
     (UiAction::OpenRom, OPEN_ROM),
     (UiAction::TogglePause, PAUSE),
     (UiAction::Reset, RESET),
@@ -61,6 +66,7 @@ pub const TABLE: [(UiAction, KeyboardShortcut); 10] = [
     (UiAction::LoadState, LOAD_STATE),
     (UiAction::PrevSlot, PREV_SLOT),
     (UiAction::NextSlot, NEXT_SLOT),
+    (UiAction::ToggleRecording, RECORD),
 ];
 
 /// Consumes the pressed shortcuts. Nothing is consumed while `blocked`
@@ -93,11 +99,9 @@ mod tests {
     }
 
     #[test]
-    fn no_reserved_function_keys() {
-        let reserved = [Key::F2];
-        for (_, s) in TABLE.iter() {
-            assert!(!reserved.contains(&s.logical_key));
-        }
+    fn f2_toggles_recording() {
+        let found = TABLE.iter().find(|(_, s)| s.logical_key == Key::F2);
+        assert_eq!(found.map(|(a, _)| *a), Some(UiAction::ToggleRecording));
     }
 
     #[test]

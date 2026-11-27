@@ -11,6 +11,7 @@ use ninrust_core::{FrameBuffer, InputState, System};
 use super::battery::BatterySaver;
 use super::command::{EmuCommand, EmuEvent};
 use super::pacing::{FramePacer, PaceAction, audio_needs_frame};
+use super::replay_run::{Player, Recorder};
 use super::state_io;
 use crate::audio::AudioSink;
 use crate::error::{AppError, AppResult};
@@ -69,6 +70,8 @@ impl EmuHandle {
             quit: false,
             battery: battery.map(BatterySaver::new),
             battery_error_reported: false,
+            recorder: None,
+            player: None,
         };
         let join = std::thread::Builder::new()
             .name("ninrust-emu".into())
@@ -128,6 +131,8 @@ struct Worker {
     quit: bool,
     battery: Option<BatterySaver>,
     battery_error_reported: bool,
+    recorder: Option<Recorder>,
+    player: Option<Player>,
 }
 
 impl Worker {
@@ -136,7 +141,11 @@ impl Worker {
             EmuCommand::SetInput(input) => self.input = input,
             EmuCommand::Pause => self.paused = true,
             EmuCommand::Resume => self.paused = false,
-            EmuCommand::Reset => self.system.reset(),
+            EmuCommand::Reset => {
+                self.finish_recording();
+                self.end_playback();
+                self.system.reset();
+            }
             EmuCommand::SaveState { slot, path } => {
                 let event = match state_io::save_to(self.system.as_ref(), &path) {
                     Ok(()) => EmuEvent::StateSaved(slot),
@@ -145,6 +154,8 @@ impl Worker {
                 let _ = self.events.send(event);
             }
             EmuCommand::LoadState { slot, path } => {
+                self.finish_recording();
+                self.end_playback();
                 let event = match state_io::load_from(self.system.as_mut(), &path) {
                     Ok(true) => EmuEvent::StateLoaded(slot),
                     Ok(false) => EmuEvent::Notice(texts::state_slot_empty(slot)),
@@ -152,8 +163,88 @@ impl Worker {
                 };
                 let _ = self.events.send(event);
             }
+            EmuCommand::StartRecording { path } => {
+                self.finish_recording();
+                self.end_playback();
+                self.recorder = Some(Recorder::start(self.system.as_ref(), path));
+                let _ = self.events.send(EmuEvent::RecordingStarted);
+            }
+            EmuCommand::StopRecording => self.finish_recording(),
+            EmuCommand::PlayReplay { path } => self.play_replay(&path),
             EmuCommand::Quit => self.quit = true,
         }
+    }
+
+    /// Writes the active recording (if any) and reports the result.
+    fn finish_recording(&mut self) {
+        let Some(rec) = self.recorder.take() else {
+            return;
+        };
+        let event = match rec.finish(self.system.as_ref()) {
+            Ok(r) => {
+                logging::info(&texts::recording_saved(
+                    &r.path.display().to_string(),
+                    r.frames,
+                    r.frame_crc32,
+                ));
+                EmuEvent::RecordingSaved {
+                    path: r.path,
+                    frames: r.frames,
+                    frame_crc32: r.frame_crc32,
+                }
+            }
+            Err(e) => replay_error(&e),
+        };
+        let _ = self.events.send(event);
+    }
+
+    /// Stops the active playback (if any) and reports it.
+    fn end_playback(&mut self) {
+        let Some(player) = self.player.take() else {
+            return;
+        };
+        let frames = player.played();
+        let frame_crc32 = self.system.frame().crc32();
+        logging::info(&texts::playback_finished(frames, frame_crc32));
+        let _ = self.events.send(EmuEvent::PlaybackFinished {
+            frames,
+            frame_crc32,
+        });
+    }
+
+    fn play_replay(&mut self, path: &std::path::Path) {
+        self.finish_recording();
+        self.end_playback();
+        let result = Player::open(path).and_then(|p| p.start(self.system.as_mut()).map(|()| p));
+        let event = match result {
+            Ok(player) => {
+                let frames = player.total();
+                self.player = Some(player);
+                logging::info(&texts::playback_started(frames));
+                EmuEvent::PlaybackStarted { frames }
+            }
+            Err(e) => replay_error(&e),
+        };
+        let _ = self.events.send(event);
+    }
+
+    /// Input for the next frame: the replay's during playback, else live.
+    fn frame_input(&mut self) -> InputState {
+        let next = self.player.as_mut().map(Player::next_input);
+        let input = match next {
+            Some(Some(input)) => input,
+            Some(None) => {
+                self.end_playback();
+                self.input
+            }
+            None => self.input,
+        };
+        if let Some(rec) = self.recorder.as_mut()
+            && !rec.record(input)
+        {
+            self.finish_recording();
+        }
+        input
     }
 
     fn state_error(&self, slot: u8, e: &AppError) -> EmuEvent {
@@ -188,6 +279,7 @@ impl Worker {
 
     fn run(mut self, frame_rate: f64) {
         self.run_loop(frame_rate);
+        self.finish_recording();
         self.flush_battery(false);
     }
 
@@ -253,7 +345,8 @@ impl Worker {
     }
 
     fn run_one_frame(&mut self, samples: &mut Vec<i16>) {
-        self.system.run_frame(&self.input);
+        let input = self.frame_input();
+        self.system.run_frame(&input);
         samples.clear();
         self.system.drain_audio(samples);
         if let Some(sink) = self.audio.as_mut() {
@@ -271,8 +364,18 @@ impl Worker {
         }
         shared.number += 1;
         drop(shared);
-        self.flush_battery(true);
+        if self.player.is_some() {
+            let _ = self.system.take_battery_dirty();
+        } else {
+            self.flush_battery(true);
+        }
     }
+}
+
+fn replay_error(e: &AppError) -> EmuEvent {
+    let msg = texts::replay_failed(&e.to_string());
+    logging::error(&msg);
+    EmuEvent::Error(msg)
 }
 
 #[cfg(test)]

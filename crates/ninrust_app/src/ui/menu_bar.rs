@@ -2,7 +2,9 @@
 
 use eframe::egui::{self, KeyboardShortcut};
 
+use super::replay_ui::ReplayFlags;
 use super::shortcuts;
+use super::theme;
 use crate::config::Config;
 use crate::texts;
 
@@ -30,6 +32,10 @@ pub enum MenuCommand {
     PrevSlot,
     /// State > Next slot.
     NextSlot,
+    /// Replay > Start / Stop recording.
+    ToggleRecording,
+    /// Replay > Play replay.
+    PlayReplay,
     /// Options > Scale.
     SetScale(u8),
     /// Options > Smooth filtering.
@@ -65,6 +71,7 @@ pub fn show(
     paused: bool,
     slot: u8,
     has_rom: bool,
+    replay: ReplayFlags,
 ) -> Vec<MenuCommand> {
     let mut out = Vec::new();
     egui::TopBottomPanel::top("menu_bar").show(ctx, |ui| {
@@ -88,15 +95,39 @@ pub fn show(
                 }
             });
             ui.menu_button("State", |ui| state_menu(ui, slot, has_rom, &mut out));
+            ui.menu_button("Replay", |ui| replay_menu(ui, has_rom, replay, &mut out));
             ui.menu_button("Options", |ui| options_menu(ui, config, &mut out));
             ui.menu_button("Help", |ui| {
                 if item(ui, "About NinRust", None) {
                     out.push(MenuCommand::About);
                 }
             });
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if replay.recording {
+                    ui.colored_label(theme::ERROR, "\u{25cf} REC");
+                } else if replay.playing {
+                    ui.colored_label(theme::SUCCESS, "\u{25b6} REPLAY");
+                }
+            });
         });
     });
     out
+}
+
+fn replay_menu(ui: &mut egui::Ui, has_rom: bool, replay: ReplayFlags, out: &mut Vec<MenuCommand>) {
+    ui.add_enabled_ui(has_rom, |ui| {
+        let label = if replay.recording {
+            "Stop recording"
+        } else {
+            "Start recording"
+        };
+        if item(ui, label, Some(&shortcuts::RECORD)) {
+            out.push(MenuCommand::ToggleRecording);
+        }
+        if item(ui, "Play replay\u{2026}", None) {
+            out.push(MenuCommand::PlayReplay);
+        }
+    });
 }
 
 fn state_menu(ui: &mut egui::Ui, slot: u8, has_rom: bool, out: &mut Vec<MenuCommand>) {

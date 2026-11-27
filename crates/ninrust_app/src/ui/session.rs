@@ -150,6 +150,11 @@ impl Session {
         true
     }
 
+    /// File stem of the loaded ROM, if any.
+    pub fn rom_stem(&self) -> Option<&str> {
+        self.rom_stem.as_deref()
+    }
+
     /// Asks the emulation thread to save the active slot.
     pub fn save_state(&self) {
         if let Some(stem) = &self.rom_stem {

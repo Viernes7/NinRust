@@ -31,6 +31,17 @@ pub fn pick_rom(start_dir: Option<&Path>) -> Option<PathBuf> {
     dialog.pick_file()
 }
 
+/// Shows a blocking "open replay" dialog.
+pub fn pick_replay(start_dir: Option<&Path>) -> Option<PathBuf> {
+    let mut dialog = rfd::FileDialog::new()
+        .set_title(texts::OPEN_REPLAY_TITLE)
+        .add_filter("NinRust replay", &["rpl"]);
+    if let Some(dir) = start_dir.filter(|d| d.is_dir()) {
+        dialog = dialog.set_directory(dir);
+    }
+    dialog.pick_file()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -8,6 +8,7 @@ use ninrust_core::InputState;
 use super::key_setup::KeySetup;
 use super::menu_bar::{self, MenuCommand};
 use super::messages::Messages;
+use super::replay_ui::{self, ReplayFlags};
 use super::screen::Screen;
 use super::session::{Preflight, Session};
 use super::shortcuts::{self, UiAction};
@@ -31,6 +32,7 @@ pub struct NinRustApp {
     paused: bool,
     focus_paused: bool,
     focused: bool,
+    replay: ReplayFlags,
 }
 
 impl NinRustApp {
@@ -59,6 +61,7 @@ impl NinRustApp {
             paused: false,
             focus_paused: false,
             focused: true,
+            replay: ReplayFlags::default(),
         };
         if let Some(path) = rom {
             app.open_rom(&cc.egui_ctx, &path);
@@ -70,6 +73,7 @@ impl NinRustApp {
         if self.session.open_rom(path, &mut self.messages) {
             self.screen.invalidate();
             self.paused = false;
+            self.replay = ReplayFlags::default();
             self.focus_paused = false;
             self.last_input = InputState::new();
             let name = self.session.rom_name.clone().unwrap_or_default();
@@ -99,6 +103,7 @@ impl NinRustApp {
             UiAction::LoadState => MenuCommand::LoadState,
             UiAction::PrevSlot => MenuCommand::PrevSlot,
             UiAction::NextSlot => MenuCommand::NextSlot,
+            UiAction::ToggleRecording => MenuCommand::ToggleRecording,
         }
     }
 
@@ -129,6 +134,8 @@ impl NinRustApp {
                 self.session.next_slot();
                 self.announce_slot();
             }
+            MenuCommand::ToggleRecording => replay_ui::toggle_recording(&self.session, self.replay),
+            MenuCommand::PlayReplay => replay_ui::play_replay(&self.session),
             MenuCommand::SetScale(scale) => {
                 self.session.config.video.scale = scale;
                 let size = self.screen.frame_size() * f32::from(scale);
@@ -211,6 +218,11 @@ impl NinRustApp {
                 EmuEvent::Notice(text) => self.messages.warn(text),
                 EmuEvent::StateSaved(s) => self.messages.info(texts::state_saved(s)),
                 EmuEvent::StateLoaded(s) => self.messages.info(texts::state_loaded(s)),
+                other => {
+                    if self.replay.apply(&other) {
+                        replay_ui::announce(&other, &mut self.messages);
+                    }
+                }
             }
         }
     }
@@ -224,6 +236,7 @@ impl NinRustApp {
                 self.paused,
                 self.session.slot(),
                 self.session.has_rom(),
+                self.replay,
             ) {
                 self.run_command(ctx, cmd);
             }

@@ -4,6 +4,7 @@ pub mod battery;
 pub mod command;
 pub mod factory;
 pub mod pacing;
+pub mod replay_run;
 pub mod state_io;
 pub mod thread;
 

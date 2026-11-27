@@ -2,12 +2,11 @@
 
 use std::path::Path;
 
-use ninrust_core::{InputState, System, TestPatternSystem};
+use ninrust_core::{InputState, Replay, System, TestPatternSystem};
 
 use crate::cli::HeadlessOptions;
 use crate::error::{AppError, AppResult};
 use crate::storage::atomic::write_atomic;
-use crate::texts;
 
 /// Summary of a headless run.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -28,15 +27,32 @@ fn write_file(path: &Path, data: &[u8]) -> AppResult<()> {
 
 /// Runs `system` for `opts.frames` frames as fast as possible.
 pub fn run_system(system: &mut dyn System, opts: &HeadlessOptions) -> AppResult<HeadlessReport> {
+    let replay = match &opts.input {
+        Some(path) => {
+            let data = std::fs::read(path).map_err(|e| AppError::io(path, e))?;
+            let replay = Replay::decode(&data)?;
+            system.load_state(replay.start_state())?;
+            Some(replay)
+        }
+        None => None,
+    };
     if let Some(path) = &opts.load_state {
         let data = std::fs::read(path).map_err(|e| AppError::io(path, e))?;
         system.load_state(&data)?;
     }
-    let input = InputState::new();
+    let frames = match &replay {
+        Some(r) if !opts.frames_explicit => r.len() as u64,
+        _ => opts.frames,
+    };
+    let empty = InputState::new();
     let mut audio: Vec<i16> = Vec::new();
     let mut serial: Vec<u8> = Vec::new();
     let mut audio_samples: u64 = 0;
-    for _ in 0..opts.frames {
+    for i in 0..frames {
+        let input = replay
+            .as_ref()
+            .and_then(|r| r.frame(i as usize))
+            .unwrap_or(empty);
         system.run_frame(&input);
         audio.clear();
         system.drain_audio(&mut audio);
@@ -53,7 +69,7 @@ pub fn run_system(system: &mut dyn System, opts: &HeadlessOptions) -> AppResult<
         write_file(path, &serial)?;
     }
     Ok(HeadlessReport {
-        frames: opts.frames,
+        frames,
         frame_crc32: system.frame().crc32(),
         audio_samples,
         serial_bytes: serial.len(),
@@ -62,9 +78,6 @@ pub fn run_system(system: &mut dyn System, opts: &HeadlessOptions) -> AppResult<
 
 /// Runs the headless mode with the built-in test pattern system.
 pub fn run(opts: &HeadlessOptions) -> AppResult<HeadlessReport> {
-    if opts.input.is_some() {
-        return Err(AppError::Usage(texts::REPLAY_NOT_AVAILABLE.into()));
-    }
     if let Some(path) = &opts.rom {
         let loaded = crate::rom::load_rom(path)?;
         let mut system = crate::emu::create_system(&loaded)?;
@@ -155,6 +168,70 @@ mod tests {
             ..opts(1)
         };
         assert!(run(&missing).is_err());
+    }
+
+    fn inputs() -> Vec<InputState> {
+        (0..40u16)
+            .map(|i| {
+                let mut s = InputState::new();
+                s.set_mask(0, (1u16 << (i % 4)) | u16::from(i % 7 == 0));
+                s
+            })
+            .collect()
+    }
+
+    fn replay_file(name: &str, frames: &[InputState]) -> std::path::PathBuf {
+        let mut r = Replay::new(1, TestPatternSystem::new().save_state());
+        for f in frames {
+            assert!(r.push(*f));
+        }
+        let path = state_path(name);
+        std::fs::write(&path, r.encode()).unwrap();
+        path
+    }
+
+    fn direct(frames: &[InputState]) -> u32 {
+        let mut s = TestPatternSystem::new();
+        for f in frames {
+            s.run_frame(f);
+        }
+        s.frame().crc32()
+    }
+
+    #[test]
+    fn replay_matches_direct_run() {
+        let frames = inputs();
+        let o = HeadlessOptions {
+            input: Some(replay_file("replay-ok", &frames)),
+            ..opts(60)
+        };
+        let r = run(&o).unwrap();
+        assert_eq!(r.frames, 40);
+        assert_eq!(r.frame_crc32, direct(&frames));
+    }
+
+    #[test]
+    fn explicit_frames_limit_replay() {
+        let frames = inputs();
+        let o = HeadlessOptions {
+            input: Some(replay_file("replay-short", &frames)),
+            frames_explicit: true,
+            ..opts(10)
+        };
+        let r = run(&o).unwrap();
+        assert_eq!(r.frames, 10);
+        assert_eq!(r.frame_crc32, direct(&frames[..10]));
+    }
+
+    #[test]
+    fn corrupt_replay_is_an_error() {
+        let path = state_path("replay-bad");
+        std::fs::write(&path, b"garbage").unwrap();
+        let o = HeadlessOptions {
+            input: Some(path),
+            ..opts(1)
+        };
+        assert!(run(&o).is_err());
     }
 
     #[test]
