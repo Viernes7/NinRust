@@ -1,0 +1,30 @@
+[package]
+name                   = "ninrust_app"
+version.workspace      = true
+edition.workspace      = true
+rust-version.workspace = true
+license.workspace      = true
+description            = "NinRust desktop frontend"
+
+[lib]
+name = "ninrust_app"
+path = "src/lib.rs"
+
+[[bin]]
+name = "ninrust"
+path = "src/main.rs"
+
+[dependencies]
+cpal = "0.18.2"
+eframe = "0.32.3"
+gilrs = "0.11.2"
+ninrust_core = { path = "../ninrust_core" }
+ninrust_gb = { path = "../ninrust_gb" }
+rfd = "0.17.2"
+ringbuf = "0.6.0"
+serde = { version = "1.0.229", features = ["derive"] }
+thiserror = "2.0.21"
+toml = "1.2.3"
+zip = { version = "7.3.0", default-features = false, features = ["deflate"] }
+
+[dev-dependencies]

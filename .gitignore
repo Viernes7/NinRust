@@ -1,0 +1,13 @@
+# Cargo build output
+/target/
+
+# Runtime logs
+/logs/
+
+# Freely distributable test ROMs (never versioned)
+/test_roms/
+
+# Local error dumps
+errores.txt
+/tuyo_t/
+/.claude

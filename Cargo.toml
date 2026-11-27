@@ -1,0 +1,28 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/ninrust_core",
+    "crates/ninrust_gb",
+    "crates/ninrust_app",
+]
+
+[workspace.package]
+version      = "0.1.0"
+edition      = "2024"
+rust-version = "1.85"
+license      = "MIT"
+description  = "Educational multi-system emulator written in Rust"
+
+[profile.dev]
+incremental = true
+opt-level   = 1        # Emulation is too slow at opt-level 0
+
+[profile.dev.package."*"]
+opt-level = 3          # Optimize dependencies (eframe, cpal) in debug builds
+
+[profile.release]
+codegen-units = 1
+lto           = true
+opt-level     = 3
+strip         = true
+panic         = "abort"

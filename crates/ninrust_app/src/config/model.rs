@@ -1,0 +1,177 @@
+//! Configuration data model.
+
+use serde::{Deserialize, Serialize};
+
+/// Whole configuration file.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct Config {
+    /// Video settings.
+    pub video: VideoConfig,
+    /// Audio settings.
+    pub audio: AudioConfig,
+    /// Folder settings.
+    pub paths: PathsConfig,
+    /// Input bindings.
+    pub input: InputConfig,
+}
+
+/// Video settings.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct VideoConfig {
+    /// Integer window scale (1-8).
+    pub scale: u8,
+    /// Start in fullscreen.
+    pub fullscreen: bool,
+    /// Linear filtering instead of nearest-neighbor.
+    pub smooth: bool,
+}
+
+impl Default for VideoConfig {
+    fn default() -> Self {
+        Self {
+            scale: 3,
+            fullscreen: false,
+            smooth: false,
+        }
+    }
+}
+
+/// Audio settings.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AudioConfig {
+    /// Master volume, 0.0 to 1.0.
+    pub volume: f32,
+    /// Mute all audio.
+    pub muted: bool,
+    /// Target audio buffer length in milliseconds.
+    pub latency_ms: u32,
+}
+
+impl Default for AudioConfig {
+    fn default() -> Self {
+        Self {
+            volume: 0.8,
+            muted: false,
+            latency_ms: 60,
+        }
+    }
+}
+
+/// Folder settings; empty strings mean "use the default".
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct PathsConfig {
+    /// Override for the battery saves folder.
+    pub saves_dir: String,
+    /// Last folder a ROM was opened from.
+    pub last_rom_dir: String,
+}
+
+/// Input bindings per system.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct InputConfig {
+    /// Game Boy keyboard bindings.
+    pub gameboy: GameBoyKeys,
+}
+
+/// Game Boy key names (egui key names).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct GameBoyKeys {
+    /// D-pad up.
+    pub up: String,
+    /// D-pad down.
+    pub down: String,
+    /// D-pad left.
+    pub left: String,
+    /// D-pad right.
+    pub right: String,
+    /// Button A.
+    pub a: String,
+    /// Button B.
+    pub b: String,
+    /// Select button.
+    pub select: String,
+    /// Start button.
+    pub start: String,
+}
+
+impl Default for GameBoyKeys {
+    fn default() -> Self {
+        let s = |v: &str| v.to_string();
+        Self {
+            up: s("ArrowUp"),
+            down: s("ArrowDown"),
+            left: s("ArrowLeft"),
+            right: s("ArrowRight"),
+            a: s("X"),
+            b: s("Z"),
+            select: s("Backspace"),
+            start: s("Enter"),
+        }
+    }
+}
+
+impl Config {
+    /// Clamps out-of-range values; returns one warning per fix.
+    pub fn sanitize(&mut self) -> Vec<String> {
+        let mut warnings = Vec::new();
+        let defaults = Config::default();
+
+        let scale = self.video.scale.clamp(1, 8);
+        if scale != self.video.scale {
+            warnings.push(format!(
+                "video.scale {} is out of range (1-8); using {scale}.",
+                self.video.scale
+            ));
+            self.video.scale = scale;
+        }
+
+        let volume = self.audio.volume;
+        if volume.is_nan() {
+            warnings.push("audio.volume is not a number; using the default.".to_string());
+            self.audio.volume = defaults.audio.volume;
+        } else if !(0.0..=1.0).contains(&volume) {
+            let fixed = volume.clamp(0.0, 1.0);
+            warnings.push(format!(
+                "audio.volume {volume} is out of range (0.0-1.0); using {fixed}."
+            ));
+            self.audio.volume = fixed;
+        }
+
+        let latency = self.audio.latency_ms.clamp(20, 250);
+        if latency != self.audio.latency_ms {
+            warnings.push(format!(
+                "audio.latency_ms {} is out of range (20-250); using {latency}.",
+                self.audio.latency_ms
+            ));
+            self.audio.latency_ms = latency;
+        }
+
+        let d = &defaults.input.gameboy;
+        let k = &mut self.input.gameboy;
+        let keys = [
+            ("up", &mut k.up, &d.up),
+            ("down", &mut k.down, &d.down),
+            ("left", &mut k.left, &d.left),
+            ("right", &mut k.right, &d.right),
+            ("a", &mut k.a, &d.a),
+            ("b", &mut k.b, &d.b),
+            ("select", &mut k.select, &d.select),
+            ("start", &mut k.start, &d.start),
+        ];
+        for (name, value, default) in keys {
+            if value.trim().is_empty() {
+                warnings.push(format!(
+                    "input.gameboy.{name} is empty; using \"{default}\"."
+                ));
+                value.clone_from(default);
+            }
+        }
+        warnings
+    }
+}

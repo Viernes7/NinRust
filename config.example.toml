@@ -1,0 +1,28 @@
+# NinRust configuration example.
+# The real file lives at %APPDATA%\NinRust\config.toml and is created on first run.
+# Missing keys are filled with defaults; unknown keys are ignored.
+
+[video]
+scale      = 3        # Integer window scale (1-8)
+fullscreen = false
+smooth     = false    # Linear filtering instead of nearest-neighbor
+
+[audio]
+volume     = 0.8      # 0.0 - 1.0
+muted      = false
+latency_ms = 60       # Target audio buffer length
+
+[paths]
+saves_dir   = ""      # Empty = %APPDATA%\NinRust\saves
+last_rom_dir = ""
+
+# Key names follow egui::Key names (e.g. "ArrowUp", "Z", "Enter").
+[input.gameboy]
+up     = "ArrowUp"
+down   = "ArrowDown"
+left   = "ArrowLeft"
+right  = "ArrowRight"
+a      = "X"
+b      = "Z"
+select = "Backspace"
+start  = "Enter"
