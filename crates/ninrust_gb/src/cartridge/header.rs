@@ -14,6 +14,10 @@ pub enum MbcKind {
     Mbc1,
     /// MBC2 with its built-in 512x4-bit RAM.
     Mbc2,
+    /// MBC3, optionally with a real-time clock.
+    Mbc3,
+    /// MBC5, optionally with rumble.
+    Mbc5,
 }
 
 /// Decoded cartridge header.
@@ -102,16 +106,22 @@ impl CartridgeHeader {
             0x00 | 0x08 | 0x09 => Ok(MbcKind::RomOnly),
             0x01..=0x03 => Ok(MbcKind::Mbc1),
             0x05 | 0x06 => Ok(MbcKind::Mbc2),
-            0x0F..=0x13 => Err(CoreError::UnsupportedCartridge(format!(
-                "MBC3 (type 0x{t:02X}) is not supported yet."
-            ))),
-            0x19..=0x1E => Err(CoreError::UnsupportedCartridge(format!(
-                "MBC5 (type 0x{t:02X}) is not supported yet."
-            ))),
+            0x0F..=0x13 => Ok(MbcKind::Mbc3),
+            0x19..=0x1E => Ok(MbcKind::Mbc5),
             _ => Err(CoreError::UnsupportedCartridge(format!(
                 "Cartridge type 0x{t:02X} is not supported."
             ))),
         }
+    }
+
+    /// Whether the cartridge has an MBC3 real-time clock (types 0x0F, 0x10).
+    pub fn has_rtc(&self) -> bool {
+        matches!(self.cartridge_type, 0x0F | 0x10)
+    }
+
+    /// Whether the cartridge has an MBC5 rumble motor (types 0x1C-0x1E).
+    pub fn has_rumble(&self) -> bool {
+        matches!(self.cartridge_type, 0x1C..=0x1E)
     }
 
     /// Whether the cartridge type includes a battery-backed RAM.
@@ -194,10 +204,15 @@ mod tests {
             Err(CoreError::UnsupportedCartridge(m)) => m,
             _ => String::new(),
         };
-        assert_eq!(msg(0x13), "MBC3 (type 0x13) is not supported yet.");
-        assert_eq!(msg(0x1B), "MBC5 (type 0x1B) is not supported yet.");
+        assert_eq!(msg(0x13), "");
+        assert_eq!(msg(0x1B), "");
         assert_eq!(msg(0x20), "Cartridge type 0x20 is not supported.");
         let ok = parse(&make_rom(2, 0x06, 0, 0)).unwrap().mbc_kind().unwrap();
         assert_eq!(ok, MbcKind::Mbc2);
+        let kind = |t: u8| parse(&make_rom(2, t, 0, 0)).unwrap();
+        assert_eq!(kind(0x13).mbc_kind().unwrap(), MbcKind::Mbc3);
+        assert_eq!(kind(0x1B).mbc_kind().unwrap(), MbcKind::Mbc5);
+        assert!(kind(0x0F).has_rtc() && kind(0x10).has_rtc() && !kind(0x13).has_rtc());
+        assert!(kind(0x1C).has_rumble() && kind(0x1E).has_rumble() && !kind(0x1B).has_rumble());
     }
 }

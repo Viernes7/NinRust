@@ -5,19 +5,24 @@
 //! line is rendered in one go, so mid-line register changes are not seen.
 
 mod background;
+mod cgb;
+mod cgb_regs;
 mod modes;
 pub mod palette;
 mod registers;
 mod sprites;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_cgb;
 
 use ninrust_core::{CoreResult, FrameBuffer, StateReader, StateWriter};
 
 use crate::interrupts;
+use crate::model::Model;
 use crate::state::read_blob_exact;
-use modes::{DOTS_PER_LINE, LINES_PER_FRAME, MODE3_START, Mode, VBLANK_LINE};
-use palette::{DMG_SHADES, map_color};
+use modes::{DOTS_PER_LINE, LINES_PER_FRAME, MODE0_START, MODE3_START, Mode, VBLANK_LINE};
+use palette::{DMG_SHADES, map_color, rgb555_to_rgba};
 use registers::{LCDC_BG_ENABLE, LCDC_LCD_ENABLE, LCDC_OBJ_ENABLE, Registers};
 
 /// Visible screen width in pixels.
@@ -28,7 +33,7 @@ pub const SCREEN_HEIGHT: u32 = 144;
 const WIDTH: usize = SCREEN_WIDTH as usize;
 const PIXELS: usize = WIDTH * SCREEN_HEIGHT as usize;
 
-/// DMG pixel processing unit.
+/// Game Boy / Game Boy Color pixel processing unit.
 #[derive(Debug, Clone)]
 pub struct Ppu {
     vram: Vec<u8>,
@@ -40,8 +45,17 @@ pub struct Ppu {
     pending_irq: u8,
     window_line: u8,
     wy_latched: bool,
-    /// Shades (0-3) of the frame being drawn.
+    model: Model,
+    vram_bank: u8,
+    bg_pal: Vec<u8>,
+    obj_pal: Vec<u8>,
+    bcps: u8,
+    ocps: u8,
+    hblank_entry: bool,
+    /// DMG: shades (0-3) of the frame being drawn.
     back: Vec<u8>,
+    /// CGB: RGB555 colours of the frame being drawn (empty in DMG).
+    back_cgb: Vec<u16>,
     frame: FrameBuffer,
     frame_ready: bool,
 }
@@ -55,8 +69,15 @@ impl Default for Ppu {
 impl Ppu {
     /// Creates a PPU in the post-boot state (LCDC 0x91, BGP 0xFC).
     pub fn new() -> Self {
+        Self::with_model(Model::Dmg)
+    }
+
+    /// Creates a PPU for `model`. CGB adds VRAM bank 1 (VBK, 0xFF4F), colour
+    /// palettes (0xFF68-0xFF6B) and map attributes; DMG equals [`Ppu::new`].
+    pub fn with_model(model: Model) -> Self {
+        let cgb = model.is_cgb();
         Self {
-            vram: vec![0; 0x2000],
+            vram: vec![0; if cgb { 0x4000 } else { 0x2000 }],
             oam: vec![0; 0xA0],
             regs: Registers::new(),
             ly: 0,
@@ -65,10 +86,29 @@ impl Ppu {
             pending_irq: 0,
             window_line: 0,
             wy_latched: false,
+            model,
+            vram_bank: 0,
+            bg_pal: vec![0xFF; if cgb { 64 } else { 0 }],
+            obj_pal: vec![0xFF; if cgb { 64 } else { 0 }],
+            bcps: 0,
+            ocps: 0,
+            hblank_entry: false,
             back: vec![0; PIXELS],
+            back_cgb: vec![0x7FFF; if cgb { PIXELS } else { 0 }],
             frame: FrameBuffer::new(SCREEN_WIDTH, SCREEN_HEIGHT),
             frame_ready: false,
         }
+    }
+
+    /// Returns `true` once each time mode 0 (H-blank) starts on a visible
+    /// line (0-143) with the LCD on; drives CGB H-blank DMA.
+    pub fn take_hblank_entry(&mut self) -> bool {
+        std::mem::take(&mut self.hblank_entry)
+    }
+
+    /// Index into VRAM of CPU address `addr` for the selected bank.
+    fn vram_index(&self, addr: u16) -> usize {
+        usize::from(addr & 0x1FFF) + usize::from(self.vram_bank) * 0x2000
     }
 
     fn lcd_on(&self) -> bool {
@@ -89,7 +129,7 @@ impl Ppu {
             return 0xFF;
         }
         self.vram
-            .get(usize::from(addr & 0x1FFF))
+            .get(self.vram_index(addr))
             .copied()
             .unwrap_or(0xFF)
     }
@@ -99,7 +139,8 @@ impl Ppu {
         if self.mode() == Mode::Drawing {
             return;
         }
-        if let Some(b) = self.vram.get_mut(usize::from(addr & 0x1FFF)) {
+        let index = self.vram_index(addr);
+        if let Some(b) = self.vram.get_mut(index) {
             *b = value;
         }
     }
@@ -142,6 +183,7 @@ impl Ppu {
                 0x80 | self.regs.stat_enable | coincidence | mode
             }
             0xFF44 => self.ly,
+            0xFF4F | 0xFF68..=0xFF6B => self.cgb_read_register(addr),
             _ => self.regs.read_plain(addr).unwrap_or(0xFF),
         }
     }
@@ -155,6 +197,7 @@ impl Ppu {
                 self.refresh_stat_line();
             }
             0xFF44 => {}
+            0xFF4F | 0xFF68..=0xFF6B => self.cgb_write_register(addr, value),
             0xFF45 => {
                 self.regs.lyc = value;
                 self.refresh_stat_line();
@@ -176,6 +219,7 @@ impl Ppu {
             self.window_line = 0;
             self.wy_latched = false;
             self.back.fill(0);
+            self.back_cgb.fill(0x7FFF);
             self.frame.fill(DMG_SHADES[0]);
             self.frame_ready = true;
         } else if !was_on && now_on {
@@ -227,19 +271,32 @@ impl Ppu {
             }
         } else if previous < MODE3_START && self.dot >= MODE3_START && self.ly < VBLANK_LINE {
             self.render_line();
+        } else if previous < MODE0_START && self.dot >= MODE0_START && self.ly < VBLANK_LINE {
+            self.hblank_entry = true;
         }
         irq | self.update_stat_line()
     }
 
     /// Converts the finished back buffer into the front RGBA frame.
     fn present_frame(&mut self) {
-        for (out, &shade) in self.frame.pixels_mut().chunks_exact_mut(4).zip(&self.back) {
-            out.copy_from_slice(&DMG_SHADES[usize::from(shade & 3)]);
+        let out = self.frame.pixels_mut().chunks_exact_mut(4);
+        if self.model.is_cgb() {
+            for (out, &rgb) in out.zip(&self.back_cgb) {
+                out.copy_from_slice(&rgb555_to_rgba(rgb));
+            }
+        } else {
+            for (out, &shade) in out.zip(&self.back) {
+                out.copy_from_slice(&DMG_SHADES[usize::from(shade & 3)]);
+            }
         }
         self.frame_ready = true;
     }
 
     fn render_line(&mut self) {
+        if self.model.is_cgb() {
+            self.render_line_cgb();
+            return;
+        }
         let ly = self.ly;
         if ly == self.regs.wy {
             self.wy_latched = true;
@@ -286,6 +343,13 @@ impl Ppu {
         w.write_bool(self.stat_line);
         w.write_u8(self.window_line);
         w.write_bool(self.wy_latched);
+        if self.model.is_cgb() {
+            w.write_u8(self.vram_bank);
+            w.write_blob(&self.bg_pal);
+            w.write_blob(&self.obj_pal);
+            w.write_u8(self.bcps);
+            w.write_u8(self.ocps);
+        }
     }
 
     /// Restores the PPU state.
@@ -298,6 +362,13 @@ impl Ppu {
         self.stat_line = r.read_bool()?;
         self.window_line = r.read_u8()?;
         self.wy_latched = r.read_bool()?;
+        if self.model.is_cgb() {
+            self.vram_bank = r.read_u8()? & 1;
+            read_blob_exact(r, &mut self.bg_pal)?;
+            read_blob_exact(r, &mut self.obj_pal)?;
+            self.bcps = r.read_u8()? & 0xBF;
+            self.ocps = r.read_u8()? & 0xBF;
+        }
         self.pending_irq = 0;
         Ok(())
     }

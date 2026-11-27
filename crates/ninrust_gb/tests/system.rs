@@ -1,7 +1,7 @@
 //! `System` API tests for the Game Boy core on a synthetic ROM.
 
-use ninrust_core::{CoreError, InputState, RomImage, System, SystemKind};
-use ninrust_gb::GameBoy;
+use ninrust_core::{CoreError, InputState, RomImage, System, SystemKind, decode_state};
+use ninrust_gb::{GameBoy, Model};
 
 /// Builds a 32 KiB ROM with a valid header whose code is an infinite `JR -2` loop.
 fn synthetic_rom(cgb: u8, cart_type: u8) -> Vec<u8> {
@@ -92,18 +92,57 @@ fn garbage_state_fails_and_game_keeps_running() {
 
 #[test]
 fn color_cartridges() {
-    let only =
-        RomImage::new("cgb-only", SystemKind::GameBoyColor, synthetic_rom(0xC0, 0)).expect("image");
-    assert!(matches!(
-        GameBoy::new(&only),
-        Err(CoreError::UnsupportedCartridge(_))
-    ));
-    let compat =
-        RomImage::new("cgb", SystemKind::GameBoyColor, synthetic_rom(0x80, 0)).expect("image");
-    let gb = GameBoy::new(&compat).expect("compatible cartridge runs");
-    assert_eq!(gb.info().kind, SystemKind::GameBoyColor);
+    for flag in [0xC0u8, 0x80] {
+        let image =
+            RomImage::new("cgb", SystemKind::GameBoyColor, synthetic_rom(flag, 0)).expect("image");
+        let gb = GameBoy::new(&image).expect("color cartridge runs");
+        assert_eq!(gb.info().kind, SystemKind::GameBoyColor);
+        assert_eq!(gb.model(), Model::Cgb);
+    }
+    let dmg = machine();
+    assert_eq!(dmg.info().kind, SystemKind::GameBoy);
+    assert_eq!(dmg.model(), Model::Dmg);
     let nes = RomImage::new("nes", SystemKind::Nes, synthetic_rom(0, 0)).expect("image");
     assert!(GameBoy::new(&nes).is_err());
+}
+
+fn cgb_machine() -> GameBoy {
+    GameBoy::new_with_rom_bytes("synthetic-cgb", &synthetic_rom(0xC0, 0)).expect("valid rom")
+}
+
+#[test]
+fn cgb_save_and_load_replay_identically() {
+    let mut gb = cgb_machine();
+    run(&mut gb, 10);
+    let state = gb.save_state();
+    let first = run(&mut gb, 30);
+    gb.load_state(&state).expect("state loads");
+    let second = run(&mut gb, 30);
+    assert_eq!(first, second);
+}
+
+#[test]
+fn state_versions_follow_the_model() {
+    let dmg = machine();
+    let cgb = cgb_machine();
+    let dmg_state = dmg.save_state();
+    let cgb_state = cgb.save_state();
+    let (h, _) = decode_state(&dmg_state, SystemKind::GameBoy, dmg_crc()).expect("dmg header");
+    assert_eq!(h.version, 1);
+    let (h, _) = decode_state(&cgb_state, SystemKind::GameBoyColor, cgb_crc()).expect("cgb header");
+    assert_eq!(h.version, 2);
+}
+
+fn dmg_crc() -> u32 {
+    RomImage::new("d", SystemKind::GameBoy, synthetic_rom(0, 0))
+        .expect("image")
+        .crc32()
+}
+
+fn cgb_crc() -> u32 {
+    RomImage::new("c", SystemKind::GameBoyColor, synthetic_rom(0xC0, 0))
+        .expect("image")
+        .crc32()
 }
 
 #[test]

@@ -12,9 +12,10 @@ impl Cpu {
         }
     }
 
-    /// STOP: consumes the operand byte and acts as NOP on DMG.
+    /// STOP: consumes the operand byte, then requests a CGB speed switch (NOP if none armed).
     pub(super) fn stop<B: CpuBus>(&mut self, bus: &mut B) {
         let _ = self.fetch8(bus);
+        let _ = bus.speed_switch();
     }
 
     /// Illegal opcode: the CPU hangs until reset.

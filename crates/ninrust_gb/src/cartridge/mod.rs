@@ -2,7 +2,7 @@
 
 pub mod header;
 
-use crate::mbc::{Mbc, Mbc1, Mbc2, RomOnly};
+use crate::mbc::{Mbc, Mbc1, Mbc2, Mbc3, Mbc5, RomOnly};
 use header::{CartridgeHeader, MbcKind};
 use ninrust_core::error::{CoreError, CoreResult};
 use ninrust_core::state_format::{StateReader, StateWriter};
@@ -44,6 +44,14 @@ impl Cartridge {
                 header.ram_size,
             ),
             MbcKind::Mbc2 => (Mbc::Mbc2(Mbc2::new()), MBC2_RAM_SIZE),
+            MbcKind::Mbc3 => (
+                Mbc::Mbc3(Mbc3::new(header.ram_size, header.has_rtc())),
+                header.ram_size,
+            ),
+            MbcKind::Mbc5 => (
+                Mbc::Mbc5(Mbc5::new(header.ram_size, header.has_rumble())),
+                header.ram_size,
+            ),
         };
         let battery = header.has_battery();
         Ok(Self {
@@ -72,6 +80,9 @@ impl Cartridge {
 
     /// Reads external RAM at 0xA000-0xBFFF.
     pub fn read_ram(&self, addr: u16) -> u8 {
+        if let Some(v) = self.mbc.read_rtc() {
+            return v;
+        }
         let Some(offset) = self.mbc.ram_offset(addr) else {
             return 0xFF;
         };
@@ -88,6 +99,9 @@ impl Cartridge {
 
     /// Writes external RAM at 0xA000-0xBFFF (ignored when disabled).
     pub fn write_ram(&mut self, addr: u16, value: u8) {
+        if self.mbc.write_rtc(value) {
+            return;
+        }
         let Some(offset) = self.mbc.ram_offset(addr) else {
             return;
         };
@@ -135,6 +149,14 @@ impl Cartridge {
         Ok(())
     }
 
+    /// Advances the cartridge clock (MBC3 RTC) by one normal-speed M-cycle
+    /// (1/1 048 576 s of emulated time); the bus calls it at real-time rate.
+    /// A no-op for cartridges without a clock.
+    #[inline]
+    pub fn tick_rtc(&mut self) {
+        self.mbc.tick_rtc();
+    }
+
     /// Returns and clears the "RAM written since last check" flag.
     pub fn take_ram_dirty(&mut self) -> bool {
         std::mem::take(&mut self.ram_dirty)
@@ -162,3 +184,5 @@ impl Cartridge {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_mbc;

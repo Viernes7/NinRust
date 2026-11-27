@@ -11,6 +11,10 @@ pub struct TestBus {
     pub cycles: u64,
     pub ie: u8,
     pub if_: u8,
+    /// Value returned by `speed_switch`.
+    pub switch_result: bool,
+    /// Number of `speed_switch` calls.
+    pub switch_calls: u32,
 }
 
 impl TestBus {
@@ -20,6 +24,8 @@ impl TestBus {
             cycles: 0,
             ie: 0,
             if_: 0,
+            switch_result: false,
+            switch_calls: 0,
         }
     }
 }
@@ -49,6 +55,10 @@ impl CpuBus for TestBus {
     }
     fn acknowledge_interrupt(&mut self, bit: u8) {
         self.if_ &= !bit;
+    }
+    fn speed_switch(&mut self) -> bool {
+        self.switch_calls += 1;
+        self.switch_result
     }
 }
 

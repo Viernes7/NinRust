@@ -6,13 +6,15 @@ use ninrust_core::{CoreResult, StateReader, StateWriter};
 const POST_BOOT_COUNTER: u16 = 0xABCC;
 /// Counter bit feeding the DIV-APU event (DIV bit 4).
 const APU_BIT: u16 = 1 << 12;
+/// Counter bit feeding the DIV-APU event in CGB double speed.
+const APU_BIT_DOUBLE: u16 = 1 << 13;
 
 /// Outputs of one timer M-cycle.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct TimerOutput {
     /// TIMA was reloaded this cycle: request the TIMER interrupt.
     pub irq: bool,
-    /// Counter bit 12 fell: the APU frame sequencer must step.
+    /// The DIV-APU counter bit fell (bit 12, or bit 13 in double speed): the APU frame sequencer must step.
     pub div_apu_event: bool,
 }
 
@@ -27,6 +29,8 @@ pub struct Timer {
     overflow_pending: bool,
     /// TIMA was reloaded during the current M-cycle.
     reload_cycle: bool,
+    /// Double-speed mode (not part of the save state; the bus restores it).
+    double_speed: bool,
 }
 
 impl Default for Timer {
@@ -45,7 +49,14 @@ impl Timer {
             tac: 0,
             overflow_pending: false,
             reload_cycle: false,
+            double_speed: false,
         }
+    }
+
+    /// Selects the DIV-APU source: counter bit 12 at normal speed, bit 13 in
+    /// CGB double speed (so the APU still steps at 512 Hz real time).
+    pub fn set_double_speed(&mut self, on: bool) {
+        self.double_speed = on;
     }
 
     /// Returns the current output of the edge detector (selected bit AND enable).
@@ -89,7 +100,12 @@ impl Timer {
         }
         let old = self.div_counter;
         self.with_edge(|t| t.div_counter = t.div_counter.wrapping_add(4));
-        out.div_apu_event = old & APU_BIT != 0 && self.div_counter & APU_BIT == 0;
+        let apu_bit = if self.double_speed {
+            APU_BIT_DOUBLE
+        } else {
+            APU_BIT
+        };
+        out.div_apu_event = old & apu_bit != 0 && self.div_counter & apu_bit == 0;
         out
     }
 
@@ -249,5 +265,30 @@ mod tests {
         }
         assert_eq!(events, 2);
         assert_eq!(first, 2048);
+    }
+
+    #[test]
+    fn div_apu_event_period_doubles_in_double_speed() {
+        for (double, period) in [(false, 2048u32), (true, 4096)] {
+            let mut t = fresh();
+            t.set_double_speed(double);
+            let hits: Vec<u32> = (1..=3 * period)
+                .filter(|_| t.tick().div_apu_event)
+                .collect();
+            assert_eq!(hits.len(), 3, "double {double}");
+        }
+        let mut t = fresh();
+        t.set_double_speed(true);
+        let mut last = None;
+        let mut gaps = Vec::new();
+        for i in 0..20_000u32 {
+            if t.tick().div_apu_event {
+                if let Some(l) = last {
+                    gaps.push(i - l);
+                }
+                last = Some(i);
+            }
+        }
+        assert!(gaps.iter().all(|&g| g == 4096));
     }
 }

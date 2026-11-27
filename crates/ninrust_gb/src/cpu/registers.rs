@@ -51,6 +51,22 @@ impl Registers {
         }
     }
 
+    /// Register state right after the CGB boot ROM hands over (A = 0x11 flags a Color console).
+    pub fn post_boot_cgb() -> Self {
+        Self {
+            a: 0x11,
+            f: 0x80,
+            b: 0x00,
+            c: 0x00,
+            d: 0xFF,
+            e: 0x56,
+            h: 0x00,
+            l: 0x0D,
+            sp: 0xFFFE,
+            pc: 0x0100,
+        }
+    }
+
     /// Returns the AF pair.
     pub fn af(&self) -> u16 {
         u16::from_be_bytes([self.a, self.f])

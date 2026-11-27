@@ -3,8 +3,9 @@
 //! including the opcode fetch.
 //!
 //! Documented simplifications:
-//! - STOP reads its operand byte and then behaves as NOP (DMG; the CGB speed
-//!   switch arrives in F5), so it takes 2 M-cycles.
+//! - STOP reads its operand byte and then calls `bus.speed_switch()`. The
+//!   switch takes effect immediately (the ~2050 M-cycle pause of real hardware
+//!   is not modelled); without an armed switch STOP is a 2 M-cycle NOP.
 //! - Interrupt dispatch re-checks pending interrupts after the high PC byte
 //!   push ("ie_push" quirk): if none is pending any more, PC becomes 0x0000.
 //! - The 5th dispatch cycle (PC load) is a trailing `tick`.
@@ -21,6 +22,8 @@ pub mod registers;
 mod test_bus;
 #[cfg(test)]
 mod tests_alu;
+#[cfg(test)]
+mod tests_cgb;
 #[cfg(test)]
 mod tests_cycles;
 #[cfg(test)]
@@ -63,6 +66,15 @@ impl Cpu {
             halt_bug: false,
             locked: false,
         }
+    }
+
+    /// Creates a CPU in the post-boot state of `model` (CGB: A = 0x11).
+    pub fn for_model(model: crate::model::Model) -> Self {
+        let mut cpu = Self::new();
+        if model.is_cgb() {
+            cpu.regs = Registers::post_boot_cgb();
+        }
+        cpu
     }
 
     /// Returns the interrupt master enable flag.

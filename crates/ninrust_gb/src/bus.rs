@@ -6,21 +6,23 @@ use crate::apu::Apu;
 use crate::cartridge::Cartridge;
 use crate::cpu::CpuBus;
 use crate::dma::OamDma;
+use crate::hdma::Hdma;
 use crate::interrupts;
 use crate::joypad::Joypad;
+use crate::model::Model;
 use crate::ppu::Ppu;
 use crate::serial::Serial;
 use crate::state::read_blob_exact;
 use crate::timer::Timer;
+use crate::wram::Wram;
 
-const WRAM_SIZE: usize = 0x2000;
 const HRAM_SIZE: usize = 0x7F;
 
 /// The Game Boy system bus; owns every component except the CPU.
 #[derive(Debug, Clone)]
 pub struct Bus {
     cartridge: Cartridge,
-    wram: Vec<u8>,
+    wram: Wram,
     hram: Vec<u8>,
     ppu: Ppu,
     apu: Apu,
@@ -31,16 +33,29 @@ pub struct Bus {
     if_: u8,
     ie: u8,
     cycles: u64,
+    model: Model,
+    key1_armed: bool,
+    double_speed: bool,
+    /// Alternates in double speed: the video side runs every second CPU cycle.
+    phase: bool,
+    video_cycles: u64,
+    hdma: Hdma,
+    hdma_pending: bool,
 }
 
 impl Bus {
     /// Creates a bus in the post-boot DMG state, producing audio at `sample_rate`.
     pub fn new(cartridge: Cartridge, sample_rate: u32) -> Self {
+        Self::with_model(cartridge, sample_rate, Model::Dmg)
+    }
+
+    /// Creates a bus for `model`; `Model::Dmg` equals [`Bus::new`].
+    pub fn with_model(cartridge: Cartridge, sample_rate: u32, model: Model) -> Self {
         Self {
             cartridge,
-            wram: vec![0; WRAM_SIZE],
+            wram: Wram::new(model.is_cgb()),
             hram: vec![0; HRAM_SIZE],
-            ppu: Ppu::new(),
+            ppu: Ppu::with_model(model),
             apu: Apu::new(sample_rate),
             timer: Timer::new(),
             serial: Serial::new(),
@@ -49,7 +64,34 @@ impl Bus {
             if_: 0x01,
             ie: 0x00,
             cycles: 0,
+            model,
+            key1_armed: false,
+            double_speed: false,
+            phase: false,
+            video_cycles: 0,
+            hdma: Hdma::new(),
+            hdma_pending: false,
         }
+    }
+
+    /// Hardware model of this bus.
+    pub fn model(&self) -> Model {
+        self.model
+    }
+
+    /// Whether the CGB double-speed mode is active.
+    pub fn double_speed(&self) -> bool {
+        self.double_speed
+    }
+
+    /// Elapsed time in normal-speed M-cycles (PPU time): equals
+    /// [`Bus::cycles`] at normal speed, half the CPU cycles in double speed.
+    pub fn video_cycles(&self) -> u64 {
+        self.video_cycles
+    }
+
+    fn cgb(&self) -> bool {
+        self.model.is_cgb()
     }
 
     /// Advances every component by one M-cycle.
@@ -68,13 +110,70 @@ impl Bus {
             let byte = self.raw_read(src);
             self.ppu.write_oam_dma(index, byte);
         }
+        self.cycles = self.cycles.wrapping_add(1);
+        if self.double_speed {
+            self.phase = !self.phase;
+            if self.phase {
+                return self.hblank_check();
+            }
+        }
         self.if_ |= self.ppu.tick() & interrupts::ALL;
         self.apu.tick();
-        self.cycles = self.cycles.wrapping_add(1);
+        self.cartridge.tick_rtc();
+        self.video_cycles = self.video_cycles.wrapping_add(1);
+        self.hblank_check();
     }
 
-    fn wram_index(addr: u16) -> usize {
-        usize::from(addr & 0x1FFF)
+    /// Records an H-blank entry for a running H-blank transfer.
+    fn hblank_check(&mut self) {
+        if self.cgb() && self.ppu.take_hblank_entry() && self.hdma.is_active() {
+            self.hdma_pending = true;
+        }
+    }
+
+    /// Copies one 16-byte block to VRAM and stalls the CPU for it.
+    fn copy_block(&mut self) {
+        let (src, dst) = (self.hdma.src(), self.hdma.dst());
+        for i in 0..16u16 {
+            let byte = self.raw_read(src.wrapping_add(i));
+            self.ppu
+                .write_vram(0x8000 | (dst.wrapping_add(i) & 0x1FFF), byte);
+        }
+        self.hdma.advance_block();
+        let stall = if self.double_speed { 16 } else { 8 };
+        for _ in 0..stall {
+            self.step_components();
+        }
+    }
+
+    /// Runs the H-blank block recorded by `step_components`, if any.
+    fn run_pending_hdma(&mut self) {
+        if self.hdma_pending {
+            self.hdma_pending = false;
+            if self.hdma.is_active() {
+                self.copy_block();
+            }
+        }
+    }
+
+    fn write_hdma5(&mut self, value: u8) {
+        if value & 0x80 == 0 {
+            if self.hdma.is_active() {
+                self.hdma.cancel();
+                self.hdma_pending = false;
+            } else {
+                self.hdma.start_general(value);
+                for _ in 0..=(value & 0x7F) {
+                    self.copy_block();
+                }
+            }
+        } else {
+            self.hdma.start_hblank(value);
+            // Simplification: with the LCD off no H-blank ever comes.
+            if self.ppu.read_register(0xFF40) & 0x80 == 0 {
+                self.copy_block();
+            }
+        }
     }
 
     /// Side-effect free read ignoring DMA blocking.
@@ -83,11 +182,7 @@ impl Bus {
             0x0000..=0x7FFF => self.cartridge.read_rom(addr),
             0x8000..=0x9FFF => self.ppu.read_vram(addr),
             0xA000..=0xBFFF => self.cartridge.read_ram(addr),
-            0xC000..=0xFDFF => self
-                .wram
-                .get(Self::wram_index(addr))
-                .copied()
-                .unwrap_or(0xFF),
+            0xC000..=0xFDFF => self.wram.read(addr),
             0xFE00..=0xFE9F => self.ppu.read_oam(addr),
             0xFEA0..=0xFEFF => 0x00,
             0xFF00 => self.joypad.read(),
@@ -97,6 +192,12 @@ impl Bus {
             0xFF10..=0xFF3F => self.apu.read(addr),
             0xFF46 => self.dma.read(),
             0xFF40..=0xFF4B => self.ppu.read_register(addr),
+            0xFF4F | 0xFF68..=0xFF6B if self.cgb() => self.ppu.read_register(addr),
+            0xFF4D if self.cgb() => {
+                0x7E | u8::from(self.double_speed) << 7 | u8::from(self.key1_armed)
+            }
+            0xFF55 if self.cgb() => self.hdma.read5(),
+            0xFF70 => self.wram.read_svbk(),
             0xFF80..=0xFFFE => self
                 .hram
                 .get(usize::from(addr - 0xFF80))
@@ -112,11 +213,7 @@ impl Bus {
             0x0000..=0x7FFF => self.cartridge.write_rom(addr, value),
             0x8000..=0x9FFF => self.ppu.write_vram(addr, value),
             0xA000..=0xBFFF => self.cartridge.write_ram(addr, value),
-            0xC000..=0xFDFF => {
-                if let Some(b) = self.wram.get_mut(Self::wram_index(addr)) {
-                    *b = value;
-                }
-            }
+            0xC000..=0xFDFF => self.wram.write(addr, value),
             0xFE00..=0xFE9F => self.ppu.write_oam(addr, value),
             0xFF00 => {
                 if self.joypad.write(value) {
@@ -129,6 +226,11 @@ impl Bus {
             0xFF10..=0xFF3F => self.apu.write(addr, value),
             0xFF46 => self.dma.write(value),
             0xFF40..=0xFF4B => self.ppu.write_register(addr, value),
+            0xFF4F | 0xFF68..=0xFF6B if self.cgb() => self.ppu.write_register(addr, value),
+            0xFF4D if self.cgb() => self.key1_armed = value & 1 != 0,
+            0xFF51..=0xFF54 if self.cgb() => self.hdma.write_reg(addr, value),
+            0xFF55 if self.cgb() => self.write_hdma5(value),
+            0xFF70 => self.wram.write_svbk(value),
             0xFF80..=0xFFFE => {
                 if let Some(b) = self.hram.get_mut(usize::from(addr - 0xFF80)) {
                     *b = value;
@@ -189,7 +291,7 @@ impl Bus {
     /// Serializes every component plus WRAM, HRAM, IF, IE and the cycle count.
     pub fn save_state(&self, w: &mut StateWriter) {
         self.cartridge.save_state(w);
-        w.write_blob(&self.wram);
+        w.write_blob(self.wram.bytes());
         w.write_blob(&self.hram);
         self.ppu.save_state(w);
         self.apu.save_state(w);
@@ -200,12 +302,25 @@ impl Bus {
         w.write_u8(self.if_);
         w.write_u8(self.ie);
         w.write_u64(self.cycles);
+        if self.cgb() {
+            let (src, dst, active, len) = self.hdma.state();
+            w.write_u8(self.wram.bank());
+            w.write_bool(self.key1_armed);
+            w.write_bool(self.double_speed);
+            w.write_bool(self.phase);
+            w.write_u64(self.video_cycles);
+            w.write_u16(src);
+            w.write_u16(dst);
+            w.write_bool(active);
+            w.write_u8(len);
+            w.write_bool(self.hdma_pending);
+        }
     }
 
     /// Restores the state written by [`Bus::save_state`].
     pub fn load_state(&mut self, r: &mut StateReader) -> CoreResult<()> {
         self.cartridge.load_state(r)?;
-        read_blob_exact(r, &mut self.wram)?;
+        read_blob_exact(r, self.wram.bytes_mut())?;
         read_blob_exact(r, &mut self.hram)?;
         self.ppu.load_state(r)?;
         self.apu.load_state(r)?;
@@ -216,6 +331,19 @@ impl Bus {
         self.if_ = r.read_u8()? & interrupts::ALL;
         self.ie = r.read_u8()?;
         self.cycles = r.read_u64()?;
+        self.video_cycles = self.cycles;
+        if self.cgb() {
+            self.wram.set_bank(r.read_u8()?);
+            self.key1_armed = r.read_bool()?;
+            self.double_speed = r.read_bool()?;
+            self.phase = r.read_bool()?;
+            self.video_cycles = r.read_u64()?;
+            let (src, dst) = (r.read_u16()?, r.read_u16()?);
+            let (active, len) = (r.read_bool()?, r.read_u8()?);
+            self.hdma.set_state(src, dst, active, len);
+            self.hdma_pending = r.read_bool()?;
+            self.timer.set_double_speed(self.double_speed);
+        }
         Ok(())
     }
 }
@@ -223,6 +351,7 @@ impl Bus {
 impl CpuBus for Bus {
     fn read(&mut self, addr: u16) -> u8 {
         self.step_components();
+        self.run_pending_hdma();
         if self.dma.is_active() && (0xFE00..=0xFE9F).contains(&addr) {
             return 0xFF;
         }
@@ -231,11 +360,23 @@ impl CpuBus for Bus {
 
     fn write(&mut self, addr: u16, value: u8) {
         self.step_components();
+        self.run_pending_hdma();
         self.raw_write(addr, value);
     }
 
     fn tick(&mut self) {
         self.step_components();
+        self.run_pending_hdma();
+    }
+
+    fn speed_switch(&mut self) -> bool {
+        if !self.cgb() || !self.key1_armed {
+            return false;
+        }
+        self.double_speed = !self.double_speed;
+        self.key1_armed = false;
+        self.timer.set_double_speed(self.double_speed);
+        true
     }
 
     fn pending_interrupts(&self) -> u8 {
@@ -248,83 +389,5 @@ impl CpuBus for Bus {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn bus() -> Bus {
-        Bus::new(Cartridge::new(&vec![0u8; 0x8000]).expect("rom"), 48_000)
-    }
-
-    #[test]
-    fn echo_ram_mirrors_wram() {
-        let mut b = bus();
-        b.write(0xC123, 0x5A);
-        assert_eq!(b.read(0xE123), 0x5A);
-        b.write(0xFDFF, 0x11);
-        assert_eq!(b.read(0xDDFF), 0x11);
-    }
-
-    #[test]
-    fn unusable_and_unmapped() {
-        let mut b = bus();
-        b.write(0xFEA0, 0x12);
-        assert_eq!(b.read(0xFEA0), 0x00);
-        assert_eq!(b.read(0xFF03), 0xFF);
-        b.write(0xFF03, 0x12);
-        assert_eq!(b.read(0xFF03), 0xFF);
-        b.write(0xFF50, 1);
-        assert_eq!(b.read(0xFF50), 0xFF);
-    }
-
-    #[test]
-    fn if_ie_hram() {
-        let mut b = bus();
-        assert_eq!(b.read(0xFF0F) & 0xE0, 0xE0);
-        b.write(0xFF0F, 0xFF);
-        assert_eq!(b.read(0xFF0F), 0xFF);
-        b.write(0xFFFF, 0xA5);
-        assert_eq!(b.read(0xFFFF), 0xA5);
-        b.write(0xFF80, 7);
-        b.write(0xFFFE, 9);
-        assert_eq!((b.read(0xFF80), b.read(0xFFFE)), (7, 9));
-    }
-
-    #[test]
-    fn oam_dma_blocks_oam_reads() {
-        let mut b = bus();
-        // Turn the LCD off so the PPU never blocks OAM (modes 2/3) and the
-        // test isolates the OAM DMA behaviour.
-        b.write(0xFF40, 0x00);
-        b.write(0xC000, 0x77);
-        b.write(0xFF46, 0xC0);
-        assert_eq!(b.read(0xFE00), 0xFF);
-        for _ in 0..170 {
-            b.tick();
-        }
-        assert_eq!(b.read(0xFE00), 0x77);
-    }
-
-    #[test]
-    fn save_load_round_trip() {
-        let mut a = bus();
-        a.write(0xC000, 0x42);
-        a.write(0xFF80, 0x24);
-        a.write(0xFFFF, 0x1F);
-        a.write(0xFF07, 5);
-        for _ in 0..100 {
-            a.tick();
-        }
-        let mut w = StateWriter::new();
-        a.save_state(&mut w);
-        let bytes = w.into_bytes();
-        let mut b = bus();
-        let mut r = StateReader::new(&bytes);
-        b.load_state(&mut r).expect("load");
-        assert!(r.is_finished());
-        assert_eq!(b.peek(0xC000), 0x42);
-        assert_eq!(b.peek(0xFF80), 0x24);
-        assert_eq!(b.peek(0xFFFF), 0x1F);
-        assert_eq!(b.peek(0xFF05), a.peek(0xFF05));
-        assert_eq!(b.cycles(), a.cycles());
-    }
-}
+#[path = "bus_tests.rs"]
+mod tests;

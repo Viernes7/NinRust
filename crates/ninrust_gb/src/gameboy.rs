@@ -8,6 +8,7 @@ use ninrust_core::{
 use crate::bus::Bus;
 use crate::cartridge::Cartridge;
 use crate::cpu::Cpu;
+use crate::model::Model;
 
 /// Output audio sample rate in Hz.
 pub const SAMPLE_RATE: u32 = 48_000;
@@ -15,6 +16,8 @@ pub const SAMPLE_RATE: u32 = 48_000;
 pub const FRAME_M_CYCLES: u64 = 17_556;
 /// Save-state payload version.
 pub const STATE_VERSION: u16 = 1;
+/// Save-state payload version for Game Boy Color machines.
+pub const CGB_STATE_VERSION: u16 = 2;
 
 const BUTTONS: [Button; 8] = [
     Button::Up,
@@ -34,21 +37,14 @@ pub struct GameBoy {
     rom: Box<[u8]>,
     rom_crc32: u32,
     kind: SystemKind,
+    model: Model,
 }
 
 impl GameBoy {
-    /// Builds a Game Boy for `rom`. Color-compatible cartridges run in DMG mode.
+    /// Builds a Game Boy for `rom`; the model follows the CGB flag at 0x143.
     pub fn new(rom: &RomImage) -> CoreResult<Self> {
-        let kind = rom.kind();
-        match kind {
-            SystemKind::GameBoy => {}
-            SystemKind::GameBoyColor => {
-                if rom.data().get(0x143).copied() != Some(0x80) {
-                    return Err(CoreError::UnsupportedCartridge(
-                        "Game Boy Color-only cartridges are supported from phase F5.".to_string(),
-                    ));
-                }
-            }
+        match rom.kind() {
+            SystemKind::GameBoy | SystemKind::GameBoyColor => {}
             other => {
                 return Err(CoreError::UnsupportedCartridge(format!(
                     "{} cartridges cannot run on a Game Boy.",
@@ -56,25 +52,55 @@ impl GameBoy {
                 )));
             }
         }
-        let bus = Bus::new(Cartridge::new(rom.data())?, SAMPLE_RATE);
+        let model = Model::from_cgb_flag(rom.data().get(0x143).copied().unwrap_or(0));
+        let kind = Self::kind_of(model);
+        let bus = Bus::with_model(Cartridge::new(rom.data())?, SAMPLE_RATE, model);
         Ok(Self {
-            cpu: Cpu::new(),
+            cpu: Cpu::for_model(model),
             bus,
             rom: rom.data().into(),
             rom_crc32: rom.crc32(),
             kind,
+            model,
         })
     }
 
-    /// Convenience constructor for tests: builds a plain Game Boy ROM image from bytes.
+    /// Convenience constructor for tests: builds a ROM image from bytes.
     pub fn new_with_rom_bytes(name: &str, bytes: &[u8]) -> CoreResult<Self> {
-        let image = RomImage::new(name, SystemKind::GameBoy, bytes.to_vec())?;
+        let cgb = bytes.get(0x143).is_some_and(|b| b & 0x80 != 0);
+        let kind = if cgb {
+            SystemKind::GameBoyColor
+        } else {
+            SystemKind::GameBoy
+        };
+        let image = RomImage::new(name, kind, bytes.to_vec())?;
         Self::new(&image)
     }
 
+    /// Returns the hardware model being emulated.
+    pub fn model(&self) -> Model {
+        self.model
+    }
+
+    fn kind_of(model: Model) -> SystemKind {
+        if model.is_cgb() {
+            SystemKind::GameBoyColor
+        } else {
+            SystemKind::GameBoy
+        }
+    }
+
+    fn state_version(&self) -> u16 {
+        if self.model.is_cgb() {
+            CGB_STATE_VERSION
+        } else {
+            STATE_VERSION
+        }
+    }
+
     fn fresh_machine(&self) -> CoreResult<(Cpu, Bus)> {
-        let bus = Bus::new(Cartridge::new(&self.rom)?, SAMPLE_RATE);
-        Ok((Cpu::new(), bus))
+        let bus = Bus::with_model(Cartridge::new(&self.rom)?, SAMPLE_RATE, self.model);
+        Ok((Cpu::for_model(self.model), bus))
     }
 
     fn lcd_on(&self) -> bool {
@@ -108,13 +134,13 @@ impl System for GameBoy {
 
     fn run_frame(&mut self, input: &InputState) {
         self.bus.set_input(input);
-        let start = self.bus.cycles();
+        let start = self.bus.video_cycles();
         loop {
             self.cpu.step(&mut self.bus);
             if self.bus.ppu_mut().take_frame_ready() {
                 break;
             }
-            let elapsed = self.bus.cycles().saturating_sub(start);
+            let elapsed = self.bus.video_cycles().saturating_sub(start);
             if elapsed >= 2 * FRAME_M_CYCLES || (elapsed >= FRAME_M_CYCLES && !self.lcd_on()) {
                 break;
             }
@@ -133,12 +159,17 @@ impl System for GameBoy {
         let mut w = StateWriter::new();
         self.cpu.save_state(&mut w);
         self.bus.save_state(&mut w);
-        encode_state(STATE_VERSION, self.kind, self.rom_crc32, &w.into_bytes())
+        encode_state(
+            self.state_version(),
+            self.kind,
+            self.rom_crc32,
+            &w.into_bytes(),
+        )
     }
 
     fn load_state(&mut self, data: &[u8]) -> CoreResult<()> {
         let (header, payload) = decode_state(data, self.kind, self.rom_crc32)?;
-        if header.version != STATE_VERSION {
+        if header.version != self.state_version() {
             return Err(CoreError::StateMismatch(
                 "Unsupported save state version.".to_string(),
             ));

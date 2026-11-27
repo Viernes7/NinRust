@@ -16,4 +16,10 @@ pub trait CpuBus {
     fn pending_interrupts(&self) -> u8;
     /// Clears the given bit in IF when the CPU dispatches it. No cycle.
     fn acknowledge_interrupt(&mut self, bit: u8);
+    /// Called by STOP after its operand byte. On CGB with KEY1 bit 0 armed,
+    /// toggles the CPU speed, clears the armed bit and returns `true`;
+    /// otherwise returns `false` and STOP stays a NOP. No cycle by itself.
+    fn speed_switch(&mut self) -> bool {
+        false
+    }
 }
