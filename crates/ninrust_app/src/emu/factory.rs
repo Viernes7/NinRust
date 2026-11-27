@@ -2,22 +2,53 @@
 
 use ninrust_core::{System, SystemKind, TestPatternSystem};
 use ninrust_gb::GameBoy;
+use ninrust_nes::{Nes, Region};
 
+use crate::config::RegionChoice;
 use crate::error::{AppError, AppResult};
 use crate::rom::LoadedRom;
+use crate::rom::region::{self, RegionInfo};
 
-/// Builds the emulation core for `rom`.
+/// Video region a NES ROM runs with, given the user's setting; `None` for
+/// other systems.
+pub fn region_info(rom: &LoadedRom, choice: RegionChoice) -> Option<RegionInfo> {
+    if rom.rom.kind() != SystemKind::Nes {
+        return None;
+    }
+    let source_stem = rom.source.file_stem().map(|s| s.to_string_lossy());
+    let source_name = rom.source.file_name().map(|s| s.to_string_lossy());
+    let names: Vec<&str> = [
+        Some(rom.rom.name()),
+        source_stem.as_deref(),
+        source_name.as_deref(),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    let detected = region::detect(rom.rom.data(), rom.rom.crc32(), &names);
+    Some(region::resolve(choice, detected))
+}
+
+/// Builds the emulation core for `rom` with automatic region detection.
+pub fn create_system(rom: &LoadedRom) -> AppResult<Box<dyn System>> {
+    create_system_with(rom, RegionChoice::Auto)
+}
+
+/// Builds the emulation core for `rom`; for NES games `choice` is the user's
+/// region setting applied on top of automatic detection.
 ///
 /// Extension point: each new core gets its own arm in the `match` below;
 /// systems without a core report `CoreUnavailable`.
-pub fn create_system(rom: &LoadedRom) -> AppResult<Box<dyn System>> {
+pub fn create_system_with(rom: &LoadedRom, choice: RegionChoice) -> AppResult<Box<dyn System>> {
     match rom.rom.kind() {
         SystemKind::GameBoy | SystemKind::GameBoyColor => Ok(Box::new(GameBoy::new(&rom.rom)?)),
-        SystemKind::Nes | SystemKind::GameBoyAdvance | SystemKind::MegaDrive | SystemKind::Snes => {
-            Err(AppError::CoreUnavailable(
-                rom.rom.kind().display_name().to_string(),
-            ))
+        SystemKind::Nes => {
+            let region = region_info(rom, choice).map_or(Region::Ntsc, |i| i.active);
+            Ok(Box::new(Nes::with_region(&rom.rom, region)?))
         }
+        SystemKind::GameBoyAdvance | SystemKind::MegaDrive | SystemKind::Snes => Err(
+            AppError::CoreUnavailable(rom.rom.kind().display_name().to_string()),
+        ),
     }
 }
 
@@ -32,13 +63,55 @@ mod tests {
     use crate::rom::load_rom_from_bytes;
 
     #[test]
-    fn nes_rom_has_no_core_yet() {
-        let mut bytes = vec![b'N', b'E', b'S', 0x1A, 1, 0, 0, 0];
+    fn nes_rom_creates_a_core() {
+        let mut bytes = vec![b'N', b'E', b'S', 0x1A, 1, 1, 0, 0];
         bytes.resize(16, 0);
-        bytes.resize(16 + 16 * 1024, 0);
+        bytes.resize(16 + 16 * 1024 + 8 * 1024, 0);
         let rom = load_rom_from_bytes("test.nes", bytes).expect("synthetic rom loads");
+        let system = create_system(&rom).expect("nes core");
+        let info = system.info();
+        assert_eq!(info.kind, SystemKind::Nes);
+        assert_eq!((info.width, info.height), (256, 240));
+    }
+
+    fn nes_bytes(b9: u8) -> Vec<u8> {
+        let mut bytes = vec![b'N', b'E', b'S', 0x1A, 1, 1, 0, 0, 0, b9];
+        bytes.resize(16, 0);
+        bytes.resize(16 + 16 * 1024 + 8 * 1024, 0);
+        bytes
+    }
+
+    #[test]
+    fn nes_region_follows_detection_and_override() {
+        let plain = load_rom_from_bytes("Game.nes", nes_bytes(0)).unwrap();
+        let tagged = load_rom_from_bytes("Golf (E) [!].nes", nes_bytes(0)).unwrap();
+        let header_pal = load_rom_from_bytes("Game.nes", nes_bytes(1)).unwrap();
+        let rate =
+            |rom: &LoadedRom, choice| create_system_with(rom, choice).unwrap().info().frame_rate;
+        assert!((rate(&plain, RegionChoice::Auto) - 60.0988).abs() < 0.001);
+        assert!((rate(&tagged, RegionChoice::Auto) - 50.0070).abs() < 0.001);
+        assert!((rate(&header_pal, RegionChoice::Auto) - 50.0070).abs() < 0.001);
+        assert!((rate(&plain, RegionChoice::Pal) - 50.0070).abs() < 0.001);
+        assert!((rate(&tagged, RegionChoice::Ntsc) - 60.0988).abs() < 0.001);
+        assert_eq!(
+            region_info(&tagged, RegionChoice::Pal).unwrap().active,
+            Region::Pal
+        );
+    }
+
+    #[test]
+    fn region_info_is_none_outside_the_nes() {
+        let gb =
+            load_rom_from_bytes("a (E).gb", crate::rom::header_gb::tests::synthetic(0)).unwrap();
+        assert!(region_info(&gb, RegionChoice::Pal).is_none());
+    }
+
+    #[test]
+    fn gba_rom_has_no_core_yet() {
+        let bytes = crate::rom::header_gba::tests::synthetic();
+        let rom = load_rom_from_bytes("test.gba", bytes).expect("synthetic rom loads");
         match create_system(&rom) {
-            Err(AppError::CoreUnavailable(name)) => assert_eq!(name, "NES"),
+            Err(AppError::CoreUnavailable(name)) => assert_eq!(name, "Game Boy Advance"),
             other => panic!("unexpected result: {:?}", other.map(|_| ())),
         }
     }

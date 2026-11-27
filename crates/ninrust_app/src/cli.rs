@@ -3,6 +3,7 @@
 use std::ffi::OsString;
 use std::path::PathBuf;
 
+use crate::config::RegionChoice;
 use crate::error::{AppError, AppResult};
 use crate::texts;
 
@@ -27,6 +28,8 @@ pub struct HeadlessOptions {
     pub load_state: Option<PathBuf>,
     /// Destination of the save state written after running.
     pub save_state: Option<PathBuf>,
+    /// NES video region (`auto` detects it from the header and file name).
+    pub region: RegionChoice,
 }
 
 impl Default for HeadlessOptions {
@@ -41,6 +44,7 @@ impl Default for HeadlessOptions {
             serial_out: None,
             load_state: None,
             save_state: None,
+            region: RegionChoice::Auto,
         }
     }
 }
@@ -144,6 +148,13 @@ where
                 opts.save_state = Some(value(&mut it, "--save-state")?);
                 headless_flag.get_or_insert("--save-state");
             }
+            "--region" => {
+                let raw = value(&mut it, "--region")?;
+                let raw = raw.to_string_lossy().into_owned();
+                opts.region = RegionChoice::parse(&raw)
+                    .ok_or_else(|| AppError::Usage(texts::bad_region(&raw)))?;
+                headless_flag.get_or_insert("--region");
+            }
             s if s.starts_with('-') && s.len() > 1 => return usage_err(texts::unknown_flag(s)),
             _ => {
                 if positional.is_some() {
@@ -221,6 +232,17 @@ mod tests {
         assert!(is_usage(p(&["--load-state", "a.st"])));
         assert!(is_usage(p(&["--save-state", "a.st"])));
         assert!(is_usage(p(&["--headless", "--save-state"])));
+    }
+
+    #[test]
+    fn region_flag() {
+        let Command::Headless(o) = p(&["--headless", "--region", "PAL"]).unwrap() else {
+            panic!("headless expected");
+        };
+        assert_eq!(o.region, RegionChoice::Pal);
+        assert!(is_usage(p(&["--headless", "--region", "secam"])));
+        assert!(is_usage(p(&["--region", "pal"])));
+        assert!(is_usage(p(&["--headless", "--region"])));
     }
 
     #[test]

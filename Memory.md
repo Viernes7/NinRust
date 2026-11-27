@@ -6,7 +6,7 @@ Documento de estado del proyecto. Se actualiza al cierre de cada fase.
 
 NinRust es un emulador educativo, sin conexión y multisistema, escrito en Rust para Windows 10/11 x64. Los sistemas previstos, que se completan uno por uno y en este orden, son: Game Boy (GB), Game Boy Color (GBC), NES, Game Boy Advance (GBA), Mega Drive (MD) y SNES.
 
-Estado actual: las Fases F2, F3, F4 y F5 están terminadas. F5 añade el modo Game Boy Color (CGB) para los cartuchos con indicador CGB 0x80 o 0xC0: paletas de color, dos bancos de VRAM, ocho bancos de WRAM, doble velocidad, HDMA y los controladores MBC3 (con reloj RTC) y MBC5; Bomberman Quest llega a su pantalla de título en color. F3 añade estados guardados en ranuras 0–9 (F5 guarda, F8 carga, F6/F7 cambian de ranura, menú "State"), archivos `.sav` automáticos de la RAM de batería y las opciones headless `--load-state`/`--save-state`. F4 añade repeticiones `.rpl` (estado inicial más la entrada de cada fotograma): grabación con F2 o el menú "Replay" de la GUI, reproducción desde ese menú y reproducción headless con `--input`, con resultado determinista. Además del esqueleto del frontend de F1 (línea de comandos, configuración, carga de ROM y ZIP, hilo de emulación, audio, entrada y GUI con eframe/egui), existe el núcleo Game Boy en `ninrust_gb` (modelos DMG y CGB), que ejecuta juegos reales: Super Mario Land y Final Fantasy Adventure (DMG) y Bomberman Quest (CGB) se verificaron hasta la pantalla de título. Los cartuchos sin indicador CGB se ejecutan en modo DMG con cuatro tonos de gris y reportan `GameBoy`; los que tienen el bit 7 del indicador activo se ejecutan en modo CGB y reportan `GameBoyColor`. `emu::factory::create_system` crea el núcleo para GB y GBC; para NES, GBA, Mega Drive y SNES devuelve `CoreUnavailable`.
+Estado actual: las Fases F2 a F6 están terminadas. F6 añade el núcleo NES en `ninrust_nes` (CPU 2A03, PPU 2C02/2C07 (NTSC y PAL), APU con DMC, mandos y mapeadores 0, 1, 2, 3, 4, 5, 7, 50, 66, 69 y 71); las 53 ROM NES del usuario cargan y muestran gráficos correctos. F5 añade el modo Game Boy Color (CGB) para los cartuchos con indicador CGB 0x80 o 0xC0: paletas de color, dos bancos de VRAM, ocho bancos de WRAM, doble velocidad, HDMA y los controladores MBC3 (con reloj RTC) y MBC5; Bomberman Quest llega a su pantalla de título en color. F3 añade estados guardados en ranuras 0–9 (F5 guarda, F8 carga, F6/F7 cambian de ranura, menú "State"), archivos `.sav` automáticos de la RAM de batería y las opciones headless `--load-state`/`--save-state`. F4 añade repeticiones `.rpl` (estado inicial más la entrada de cada fotograma): grabación con F2 o el menú "Replay" de la GUI, reproducción desde ese menú y reproducción headless con `--input`, con resultado determinista. Además del esqueleto del frontend de F1 (línea de comandos, configuración, carga de ROM y ZIP, hilo de emulación, audio, entrada y GUI con eframe/egui), existe el núcleo Game Boy en `ninrust_gb` (modelos DMG y CGB), que ejecuta juegos reales: Super Mario Land y Final Fantasy Adventure (DMG) y Bomberman Quest (CGB) se verificaron hasta la pantalla de título. Los cartuchos sin indicador CGB se ejecutan en modo DMG con cuatro tonos de gris y reportan `GameBoy`; los que tienen el bit 7 del indicador activo se ejecutan en modo CGB y reportan `GameBoyColor`. `emu::factory::create_system` crea el núcleo para GB, GBC y NES; para GBA, Mega Drive y SNES devuelve `CoreUnavailable`.
 
 ## 2. Entorno del programa
 
@@ -55,6 +55,7 @@ Las versiones mayores más recientes de `eframe` (0.37, exige Rust 1.95), `rfd` 
 - Datos de ejecución en `%APPDATA%\NinRust\`: `config.toml`, `config.toml.bak` (copia al reparar una configuración inválida), `saves\`, `states\`, `replays\` (`<rom>-<segundos unix>.rpl`) y `logs\ninrust.log`.
 - `NINRUST_USER_ROMS` apunta a la carpeta de ROM del usuario; la usan las pruebas `#[ignore]` (por ejemplo en `inspect.rs`).
 - `test_roms/gb/` (ignorada por Git; ROM de libre distribución): `cpu_instrs.gb`, `instr_timing.gb`, `mem_timing.gb` (blargg, repositorio retrio/gb-test-roms), `dmg-acid2.gb` y `dmg-acid2-reference.png` (mattcurrie/dmg-acid2 v1.0), y `dmg-acid2-reference.shades` (23040 bytes, índice de tono 0–3 por píxel), generado desde el PNG con .NET System.Drawing porque el proyecto no tiene dependencia de decodificación PNG. Para F5: `cgb-acid2.gbc` (mattcurrie/cgb-acid2 v1.1, licencia MIT), `cgb-acid2-reference.png` y `cgb-acid2-reference.rgb` (69 120 bytes, RGB888 por píxel), generado del mismo modo.
+- `test_roms/nes/` (ignorada por Git; ROM de libre distribución, repositorio christopherpow/nes-test-roms): `nestest.nes` y `nestest.log`, `all_instrs.nes`, `instr_timing.nes`, `ppu_vbl_nmi.nes`, `apu_test.nes`, `cpu_interrupts.nes` y `mmc3_1-clocking.nes` a `mmc3_6-MMC3_alt.nes` (blargg).
 
 ### Comandos
 
@@ -66,6 +67,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 cargo test --workspace -- --ignored
 cargo test -p ninrust_gb --release -- --ignored --nocapture --test-threads=1   # blargg + acid2 + API System
+cargo test -p ninrust_nes --release --test nestest --test blargg -- --ignored --test-threads=1   # nestest + blargg NES
 ninrust --headless --rom test_roms\gb\cpu_instrs.gb --frames 4000 --serial-out out.txt --print-hash
 ```
 
@@ -94,6 +96,7 @@ NinRust/
 └── crates/
     ├── ninrust_core/     Contratos puros compartidos (sin E/S ni hilos).
     ├── ninrust_gb/       Núcleo Game Boy (modelos DMG y CGB). Depende solo de ninrust_core.
+    ├── ninrust_nes/      Núcleo NES (NTSC y PAL). Depende solo de ninrust_core.
     └── ninrust_app/      Frontend de escritorio (lib `ninrust_app` + binario `ninrust`).
 ```
 
@@ -169,6 +172,58 @@ Modelo de tiempo: la CPU SM83 avanza con precisión de ciclo de máquina (M-cycl
 | `tests/state.rs` | Ida y vuelta de estados con ROM reales (`#[ignore]`) y seguimiento de RAM de batería modificada con ROM sintética. |
 | `tests/replay.rs` | Repeticiones con ROM reales (`#[ignore]`): mismo CRC y audio, rechazo de otra ROM y archivo de muestra. |
 
+### `crates/ninrust_nes/`
+
+Modelo de tiempo: la CPU 2A03 dirige la máquina. Cada lectura o escritura de `CpuBus` es un ciclo de CPU: el bus avanza la PPU tres puntos (dos antes del acceso y uno después, constantes `READ_PRE_DOTS` y `WRITE_PRE_DOTS`), luego la APU un ciclo y el mapeador un ciclo M2 (`cpu_cycle`). Después detecta el flanco de NMI y desplaza las líneas de interrupción: `interrupts()` devuelve las líneas anteriores al último ciclo (sondeo en el penúltimo ciclo). La línea IRQ de la APU se muestrea antes de su `tick`. El DMA de OAM (513/514 ciclos) se ejecuta dentro de la escritura a $4014; el DMA del DMC detiene la CPU cuatro ciclos al inicio de una lectura. La PPU accede a CHR y nametables mediante `PpuBus`, implementado por `Cartridge`, que posee la VRAM de nametables porque el mapeador controla el espejado. `Nes::run_frame` se detiene al aviso de fotograma (línea 241, punto 1), con un límite de 3 × 29 781 ciclos.
+
+| Archivo | Descripción |
+|---|---|
+| `Cargo.toml` | Manifiesto; solo depende de `ninrust_core`. |
+| `src/lib.rs` | Documenta el modelo de tiempo y propiedad, declara módulos y reexporta `Nes`. |
+| `src/region.rs` | `Region` (NTSC/PAL): reloj, líneas, tasa de fotogramas y nombres. |
+| `src/ppu/tests_pal.rs`, `src/apu/tests_pal.rs`, `tests/region.rs` | Pruebas PAL de PPU (312 líneas, sin salto), APU (tablas y frame counter) y máquina completa (ciclos por fotograma, estados entre regiones). |
+| `src/nes.rs` | `Nes`: implementa `System`, estados (versión 1), reinicio conservando la RAM de batería y botón de reset (`soft_reset`). |
+| `src/bus.rs` | `Bus`: mapa de memoria de CPU, RAM de 2 KiB, bus abierto, avance por ciclo de PPU, APU y mapeador, NMI e IRQ. |
+| `src/bus/dma.rs` | DMA de OAM y DMA del DMC con sus ciclos de espera. |
+| `src/bus/state.rs` | Guardado y carga del estado del bus completo. |
+| `src/bus/tests.rs` | Pruebas del bus: espejos, bus abierto, DMA, flanco de NMI, retardo de IRQ y mandos. |
+| `src/joypad.rs` | `Joypads`: dos mandos estándar, registro de desplazamiento por $4016/$4017 y estado guardable. |
+| `src/cpu/mod.rs` | `Cpu`: paso por instrucción, sondeo de interrupciones, reset de 7 ciclos y JAM. |
+| `src/cpu/bus.rs` | Trait `CpuBus` e `InterruptLines`: contrato CPU-bus, un ciclo por acceso. |
+| `src/cpu/registers.rs`, `state.rs` | Registros, constantes de banderas y estado guardable. |
+| `src/cpu/decode.rs`, `addressing.rs` | Tabla de 256 opcodes (oficiales y no oficiales) y modos de direccionamiento con lecturas fantasma. |
+| `src/cpu/ops_alu.rs`, `ops_unofficial.rs`, `ops_flow.rs`, `ops_stack.rs` | Operaciones aritméticas, no oficiales, saltos y ramas, y pila. |
+| `src/cpu/interrupts.rs` | Secuencias BRK, IRQ y NMI con secuestro de vector por NMI. |
+| `src/cpu/test_bus.rs`, `tests_*.rs` | Bus plano de prueba y pruebas unitarias de la CPU. |
+| `src/ppu/mod.rs` | `Ppu`: 341 × 262 puntos, VBlank y NMI, salto del punto impar y fotograma RGBA de 256 × 240. |
+| `src/ppu/bus.rs` | Trait `PpuBus` y `FetchKind`: acceso de la PPU a CHR y nametables. |
+| `src/ppu/registers.rs` | Registros $2000-$2007, búfer de lectura, latch de bus abierto y supresión de VBlank. |
+| `src/ppu/scroll.rs`, `background.rs`, `sprites.rs` | Scroll loopy, búsquedas de fondo y evaluación y búsqueda de sprites por punto. |
+| `src/ppu/render.rs`, `palette.rs` | Composición de píxel, sprite 0 y paleta 2C02 con escala de grises y énfasis. |
+| `src/ppu/state.rs` | Estado guardable de la PPU. |
+| `src/ppu/test_bus.rs`, `tests_*.rs` | Bus de prueba y pruebas de búsquedas, A12, registros, temporización, render y estado. |
+| `src/apu/mod.rs` | `Apu`: registros, frame counter, mezcla no lineal, IRQ, petición de DMA del DMC y muestras a 48 000 Hz. |
+| `src/apu/pulse.rs`, `triangle.rs`, `noise.rs`, `dmc.rs` | Canales de pulso, triángulo, ruido y DMC. |
+| `src/apu/envelope.rs`, `sweep.rs`, `length.rs`, `frame_counter.rs`, `tables.rs` | Unidades comunes, secuenciador de 4/5 pasos y tablas de periodos y longitudes. |
+| `src/apu/mixer.rs`, `resampler.rs` | Mezclador no lineal y remuestreo a la tasa de salida. |
+| `src/apu/tests.rs`, `tests_system.rs` | Pruebas unitarias y de integración de la APU. |
+| `src/cartridge/mod.rs` | `Cartridge`: cabecera, memoria y mapeador; implementa `PpuBus`, RAM de batería y estado. |
+| `src/cartridge/header.rs` | Análisis de cabecera iNES y NES 2.0, trainer y tamaños de RAM. |
+| `src/cartridge/test_support.rs`, `tests.rs`, `tests_header.rs` | Constructor de ROM sintéticas y pruebas de cartucho y cabecera. |
+| `src/mapper/mod.rs` | Enum `Mapper` con despacho por `match` (macro `dispatch!`) y lista `SUPPORTED`. |
+| `src/mapper/board.rs` | Trait `Board` y `MapperConfig`: contrato de los mapeadores. |
+| `src/mapper/memory.rs`, `mirroring.rs` | `CartMemory` (PRG, CHR, PRG RAM, VRAM de nametables) y `Mirroring`. |
+| `src/mapper/nrom.rs`, `uxrom.rs`, `cnrom.rs`, `axrom.rs`, `gxrom.rs`, `camerica.rs` | Mapeadores 0, 2, 3, 7, 66 y 71. |
+| `src/mapper/mmc1.rs` | Mapeador 1 (MMC1). Registro serie de cinco escrituras con reinicio por bit 7, ignorando escrituras en ciclos consecutivos; modos de PRG de 16/32 KiB, CHR de 4/8 KiB, espejado y variante SUROM (bit de CHR como banco de PRG de 256 KiB) con RAM de PRG conmutable. |
+| `src/mapper/mmc3.rs`, `mmc3/tests.rs` | Mapeador 4 (MMC3 Sharp): bancos, IRQ por flanco de A12 con filtro M2; en la fase de sprites el contador avanza una vez por línea. |
+| `src/mapper/mmc5/` | Mapeador 5 (MMC5): PRG, CHR (con sprites 8x8 usa el último juego escrito, A o B; `uses_set_b(kind)`), nametables con ExRAM, detección de línea, IRQ, pantalla dividida y pruebas; sin audio. |
+| `src/mapper/fme7.rs`, `mapper50.rs` | Mapeador 69 (Sunsoft FME-7, sin audio 5B) y 50 (multijuego con IRQ). |
+| `tests/nestest.rs` | Compara la traza de nestest con `nestest.log` (`#[ignore]`). |
+| `tests/blargg.rs` | ROM blargg por el protocolo $6000/$6004 (`#[ignore]`). |
+| `tests/system.rs` | Pruebas de la API `System`: tipo, información, determinismo, estados, reinicio y `Send`. |
+
+**Región PAL (2A07/2C07).** `Region { Ntsc, Pal }` (`src/region.rs`) concentra reloj de CPU (1 789 772,73 / 1 662 607,03 Hz), 262 / 312 líneas, línea de prerender (261 / 311) y tasa de fotogramas (60,0988 / 50,007 Hz). `Nes::new` es siempre NTSC; el frontend decide la región y llama a `Nes::with_region`. El bus reparte los puntos de PPU con un acumulador fraccionario (NTSC: 3 por ciclo; PAL: 16 por cada 5 ciclos, patrón 3,3,3,3,4; siempre 2 puntos antes del acceso y el resto después). PAL: sin salto de punto en fotogramas impares, énfasis rojo/verde (bits 5/6 de PPUMASK) intercambiado, tablas PAL de ruido y DMC, temporización PAL del frame counter y reloj PAL en el remuestreador. Estados: sin cambiar `STATE_VERSION`; los estados NTSC son idénticos byte a byte a los anteriores y los PAL añaden un trailer de 2 bytes (etiqueta 0x50 y fase de puntos). Un estado de otra región se carga igualmente (la máquina conserva su región; los índices de ruido/DMC se conservan y las posiciones se acotan), pero la repetición o el estado no seguirá siendo exacto.
+
 ### `crates/ninrust_app/src/`
 
 | Archivo | Descripción |
@@ -193,6 +248,9 @@ Modelo de tiempo: la CPU SM83 avanza con precisión de ciclo de máquina (M-cycl
 | `emu/command.rs` | Mensajes `EmuCommand` (UI a emulación) y `EmuEvent` (emulación a UI). |
 | `emu/state_io.rs` | Escritura y restauración de archivos de estado de un `System`. |
 | `emu/replay_run.rs` | `Recorder` (graba estado inicial y entradas, escribe el `.rpl`) y `Player` (carga y entrega entradas). |
+| `rom/region.rs` | Detección de región NES: cabecera NES 2.0 (byte 12) o iNES (byte 9 con relleno limpio), lista mínima de CRC PAL conocidos (Knight Rider) y etiquetas del nombre `(E)`, `(Europe)`, `(PAL)`, `(A)`, `(G)`, `(F)`, `(S)`, `(I)`, `(UK)`...; las etiquetas NTSC (`(U)`, `(UE)`) ganan. Por defecto NTSC. |
+| `config/region.rs` | `RegionChoice` (Auto/NTSC/PAL) por juego; se guarda en `config.toml` como `[region_overrides]` con el CRC-32 de la ROM como clave. |
+| `ui/region_ui.rs` | Submenú Emulation > Region (NES), etiqueta de región en la barra de menús y título de ventana `[PAL]`/`[NTSC]`. Cambiarla reinicia el juego. `--region auto|ntsc|pal` en modo headless. |
 | `emu/factory.rs` | Crea el núcleo para una ROM cargada: `GameBoy` para GB y GBC; el patrón de prueba sigue disponible. |
 | `emu/pacing.rs` | Funciones puras de ritmo: `FramePacer` por reloj y criterio por ocupación de la cola de audio. |
 | `emu/thread.rs` | Hilo `ninrust-emu`, su `EmuHandle`, el fotograma compartido y la ejecución de comandos de estado, batería, grabación y reproducción. |
@@ -459,6 +517,75 @@ Solo se listan elementos `pub`. Los getters triviales se agrupan.
 - `Apu::drain_samples(out)`: entrega muestras i16 estéreo.
 - `Apu::save_state`, `load_state`: estado guardable.
 
+### `ninrust_nes`
+
+**`lib.rs`**: reexporta `Nes`; declara los módulos públicos.
+
+**`nes.rs`**
+- `SAMPLE_RATE` (const): tasa de audio de salida (48 000 Hz).
+- `FRAME_CYCLES` (const): ciclos de CPU por fotograma (29 781).
+- `STATE_VERSION` (const): versión de la carga de estado NES (1).
+- `struct Nes`: máquina completa; implementa `System`.
+- `Nes::new(rom)`: crea la máquina; rechaza ROM de otros sistemas.
+- `Nes::new_with_rom_bytes(name, bytes)`: construye una máquina desde bytes, para pruebas.
+- `Nes::soft_reset`: botón de reset; conserva RAM.
+- `Nes::peek(addr)`, `bus`: lectura sin efectos y acceso al bus, para pruebas.
+- `impl System`: `info` (256 × 240, 60,0988 Hz), `reset`, `run_frame`, `frame`, `drain_audio`, `save_state`, `load_state`, `battery_ram`, `load_battery_ram`, `take_battery_dirty`.
+
+**`bus.rs`**
+- `struct Bus`: posee RAM, PPU, APU, cartucho y mandos; implementa `CpuBus`.
+- `Bus::new(cart, sample_rate)`: crea el bus.
+- `Bus::ppu`, `ppu_mut`, `apu`, `apu_mut`, `cart`, `cart_mut`: acceso a componentes.
+- `Bus::cycles`, `set_input`, `soft_reset`, `peek`: ciclos, entrada, reset y lectura sin efectos.
+- `Bus::save_state`, `load_state`: estado guardable.
+
+**`joypad.rs`**
+- `struct Joypads`: dos mandos (A, B, Select, Start, arriba, abajo, izquierda, derecha).
+- `Joypads::new`, `set_input`, `write_strobe`, `read(port)`, `save_state`, `load_state`.
+
+**`cpu/`**
+- `struct InterruptLines`: niveles de NMI e IRQ.
+- `trait CpuBus`: `read`, `write` (un ciclo cada uno), `interrupts`, `acknowledge_nmi`.
+- `struct Registers`, `FLAG_*` (const): registros y bits de P.
+- `struct Cpu`: CPU 2A03 sin modo decimal.
+- `Cpu::new`, `reset(bus)`, `step(bus)`: crea, reset de 7 ciclos y una instrucción o interrupción.
+- `Cpu::registers`, `registers_mut`, `cycles`, `set_cycles`, `is_jammed`, `save_state`, `load_state`.
+
+**`ppu/`**
+- `enum FetchKind`: búsqueda de fondo, sprite o CPU.
+- `trait PpuBus`: `ppu_read`, `ppu_write`, `set_address` (vigilancia de A12).
+- `SCREEN_WIDTH`, `SCREEN_HEIGHT` (const): 256 y 240.
+- `struct Ppu`: PPU 2C02 (NTSC) o 2C07 (PAL).
+- `Ppu::new`, `reset`, `tick(bus)`: crea, reset y avance de un punto.
+- `Ppu::cpu_read(reg, bus)`, `cpu_write(reg, value, bus)`, `write_oam_dma(value)`: registros y DMA.
+- `Ppu::nmi_line`, `take_frame_ready`, `frame`, `scanline`, `dot`, `frame_count`, `rendering_enabled`.
+- `Ppu::save_state`, `load_state`: estado guardable.
+
+**`apu/`**
+- `CPU_CLOCK_NTSC` (const): 1 789 772,7 Hz.
+- `struct Apu`: cinco canales, frame counter, mezclador y remuestreo.
+- `Apu::new(sample_rate)`, `sample_rate`, `reset`, `write`, `read_status`, `tick`.
+- `Apu::irq_line`, `dmc_dma_request`, `dmc_dma_complete(value)`: IRQ y DMA del DMC.
+- `Apu::drain_samples(out)`, `save_state`, `load_state`.
+
+**`cartridge/`**
+- `struct CartridgeHeader`: tamaños, mapeador, submapeador, espejado, batería, trainer y NES 2.0.
+- `header::parse(rom)`, `CartridgeHeader::prg_offset`: análisis y desplazamiento de PRG.
+- `struct Cartridge`: cabecera, memoria y mapeador; implementa `PpuBus`.
+- `Cartridge::new(rom)`, `header`, `mirroring`: crea y consulta.
+- `Cartridge::cpu_read` (`None` es bus abierto), `cpu_write`, `snoop_ppu_register`, `cpu_cycle`, `irq_pending`.
+- `Cartridge::has_battery`, `battery_ram`, `load_battery_ram`, `take_ram_dirty`, `save_state`, `load_state`.
+
+**`mapper/`**
+- `SUPPORTED` (const): mapeadores 0, 1, 2, 3, 4, 5, 7, 50, 66, 69 y 71.
+- `default_prg_ram_len(number)`: 64 KiB para MMC5, 8 KiB para el resto.
+- `struct MapperConfig`: número, submapeador, espejado, tamaños y batería.
+- `trait Board`: acceso CPU, CHR, nametables, vigilancia de A12, `notify_fetch(addr, kind: FetchKind)` (por defecto llama a `notify_address`; la envía `Mapper` desde `Cartridge::ppu_read`), espionaje de registros PPU, ciclo M2, IRQ y estado.
+- `enum Mapper`, `Mapper::new(config)`: placa concreta; rechaza números desconocidos.
+- `struct CartMemory`, `CIRAM_SIZE`: memoria del cartucho con lectura y escritura por bancos.
+- `enum Mirroring`, `NAMETABLE_SIZE`: espejado de nametables e índice en VRAM.
+- Cada placa expone `new(config)` e implementa `Board`.
+
 ### `ninrust_app`
 
 **`main.rs`**: sin elementos públicos; función `main` que devuelve `ExitCode`.
@@ -562,7 +689,7 @@ Solo se listan elementos `pub`. Los getters triviales se agrupan.
 - `Player::total`, `next_input`, `played`: fotogramas totales, siguiente entrada (`None` al agotarse) y fotogramas reproducidos.
 
 **`emu/factory.rs`**
-- `create_system(rom)`: crea `GameBoy` para GB y GBC; devuelve `CoreUnavailable` para NES, GBA, MD y SNES.
+- `create_system(rom)`: crea `GameBoy` para GB y GBC y `Nes` para NES; devuelve `CoreUnavailable` para GBA, MD y SNES.
 - `test_pattern()`: devuelve el sistema de patrón de prueba incorporado.
 
 **`emu/pacing.rs`**
@@ -726,7 +853,7 @@ Solo se listan elementos `pub`. Los getters triviales se agrupan.
 - `Cargo.lock`: generado por `cargo`; las versiones exactas condicionan el cumplimiento de `rust-version = "1.85"`. Solo cambia mediante `cargo` con decisión del jefe.
 - Carpeta de ROM del usuario (`NINRUST_USER_ROMS`): solo lectura; son archivos del usuario y las pruebas no deben alterarlos.
 - `.claude/teoria/`: documentación de diseño; solo la modifica el jefe.
-- Contenido de `test_roms/`: referencias descargadas (ROM de prueba y referencias de dmg-acid2 y cgb-acid2); no se editan.
+- Contenido de `test_roms/`: referencias descargadas (ROM de prueba GB y NES, `nestest.log` y referencias de dmg-acid2 y cgb-acid2); no se editan.
 
 ### (b) Poca o ninguna modificación
 
@@ -742,6 +869,11 @@ Solo se listan elementos `pub`. Los getters triviales se agrupan.
 - `crates/ninrust_gb/src/ppu/mod.rs` y `apu/mod.rs` (contratos públicos usados por `bus.rs`): se puede cambiar el interior, no las firmas públicas.
 - `crates/ninrust_gb/src/gameboy.rs`: disposición del estado guardado (`STATE_VERSION` 1 DMG, `CGB_STATE_VERSION` 2); cambiarla invalida los estados guardados. Los bytes del estado DMG deben seguir idénticos (bus 16 902, PPU 8 378); los datos CGB solo se añaden al final de cada bloque en modo CGB.
 - `crates/ninrust_gb/src/model.rs`: selección del modelo por el indicador CGB; cambiarla altera el modo de juegos existentes y sus estados.
+- `crates/ninrust_nes/src/cpu/bus.rs`: contrato CPU-bus NES; cada acceso es un ciclo y `interrupts()` devuelve las líneas previas al último ciclo.
+- `crates/ninrust_nes/src/ppu/bus.rs` y `mapper/board.rs`: contratos PPU-cartucho y de mapeadores; los implementan todas las placas.
+- `crates/ninrust_nes/src/bus.rs` (`READ_PRE_DOTS`, `WRITE_PRE_DOTS`, orden de avance y muestreo de IRQ): ajustados con ppu_vbl_nmi, cpu_interrupts y mmc3; cualquier cambio exige repetir todas las ROM blargg.
+- `crates/ninrust_nes/src/mapper/mmc3.rs` (regla de fase de sprites) y `bus.rs` (acumulador PAL): cualquier cambio exige repetir blargg y comparar la salida NTSC byte a byte.
+- `crates/ninrust_nes/src/nes.rs` y los `save_state` de sus componentes: disposición del estado NES (`STATE_VERSION` 1); cambiarla invalida los estados guardados.
 - Resto de contratos de `ninrust_core` (`input.rs`, `video.rs`, `audio.rs`, `rom_info.rs`, `region.rs`, `crc32.rs`): base compartida por todos los núcleos; ampliar con cuidado.
 
 ### (c) Modificables libremente
@@ -753,6 +885,7 @@ Solo se listan elementos `pub`. Los getters triviales se agrupan.
 - `crates/ninrust_app/src/rom/header_*.rs`, `inspect.rs`: análisis de cabeceras, sin impacto en formatos persistentes.
 - `README.md` y `config.example.toml`: documentación y ejemplo (mantener `config.example.toml` coherente con `config/model.rs`).
 - El interior de `ninrust_gb` (renderizado de la PPU, mezcla de la APU, controladores) respetando los contratos anteriores.
+- El interior de `ninrust_nes` (placas de mapeador, canales de la APU, renderizado) respetando los contratos anteriores y las ROM blargg.
 - Crates de núcleos nuevos que se añadan en fases posteriores.
 
 ## 6. Errores actuales y limitaciones conocidas
@@ -778,8 +911,16 @@ Solo se listan elementos `pub`. Los getters triviales se agrupan.
 19. RTC del MBC3: avanza solo con tiempo emulado, no se guarda en el `.sav` (solo en los estados) y no avanza con el programa cerrado. No se probó con una ROM MBC3 real.
 20. CGB: el renderizador por línea y el modo 3 fijo de 172 puntos también rigen en CGB, por lo que no se ven cambios de paleta a mitad de línea. Las copias HDMA general hacia VRAM durante el modo 3 se descartan. Con el LCD apagado, una transferencia por H-blank copia el primer bloque de inmediato.
 21. CGB: no se emulan FF4C (KEY0), FF56 (infrarrojos), FF6C (OPRI) ni FF72-FF77; el modo de compatibilidad DMG en hardware CGB (paletas automáticas para juegos GB) no existe: los cartuchos GB usan siempre el modelo DMG.
-22. CGB: la doble velocidad está cubierta por pruebas unitarias, no por un juego real. Bomberman Quest se verificó solo en headless (pantalla de título en color); el juego interactivo en la GUI no se probó porque Windows impidió enviar teclas automáticas a la ventana, y la escritura real de su `.sav` no se ha observado.
+22. CGB: la doble velocidad está cubierta por pruebas unitarias, no por un juego real. La escritura real del `.sav` de Bomberman Quest no se ha observado (tras la prueba manual solo existía el estado de la ranura 0).
 23. Un estado guardado de una ROM con indicador CGB 0x80 antes de F5 (versión 1, modo DMG) se rechaza ahora, porque esa ROM se ejecuta en CGB y espera la versión 2.
+24. NES: se emula PAL; Dendy se trata como NTSC; las repeticiones grabadas en una región se desincronizan en la otra; los juegos detectados como PAL (ROM "(E)" y Knight Rider por CRC) corren a 50 Hz y se pueden devolver a NTSC desde Emulation > Region (NES).
+25. NES: mapeadores admitidos 0, 1, 2, 3, 4, 5, 7, 50, 66, 69 y 71; el resto se rechaza con "Unsupported mapper N.". No se emulan los conflictos de bus de UxROM y CNROM.
+26. NES: no se emula el audio de expansión de MMC5 ni del Sunsoft 5B (FME-7).
+27. NES: el MMC3 emula la revisión Sharp; la ROM mmc3_6 (MMC3A) falla a propósito con el código 2 y la prueba lo comprueba.
+28. NES: el DMA del DMC es una espera fija de cuatro ciclos al inicio de una lectura, sin lecturas repetidas ni interacción con el DMA de OAM. El bus abierto solo se actualiza con lecturas.
+29. NES: el usuario jugó la GUI manualmente (Super Mario Bros Bio, Rom City Rampage, Knight Rider); el menú de región no se accionó por automatización; las teclas son las de Game Boy (`input.gameboy`) y la GUI solo alimenta el mando 1.
+30. NES: a 900 fotogramas sin entrada, Bionic Commando (E), Earthbound Zero (SPA) y Mobile Suit Z Gundam muestran negro por estar en un fundido de su introducción; con Start llegan a pantallas correctas.
+31. NES: Rom City Rampage (prototipo casero MMC5) muestra una franja de texto corrupta al pie de su cinemática inicial: el juego espera fondo con el juego CHR B y sprites 8x8, nunca escrito en la partida; los emuladores exactos (Mesen2) muestran lo mismo; pendiente de decisión del usuario sobre una heurística.
 
 ## 7. Fases e ideas sin terminar
 
@@ -792,11 +933,12 @@ Terminado:
 
 - F4: repeticiones. Formato `.rpl` (`NRPL` v1), grabación (F2 y menú "Replay"), reproducción en la GUI y `--input` en headless. Validación: 234 pruebas y las pruebas `#[ignore]` superadas (dmg-acid2 y cpu_instrs reproducen CRC y audio idénticos; una repetición de otra ROM se rechaza). Una grabación en la GUI de Super Mario Land registró 411 fotogramas y CRC final `0736EB20`; `--input` en headless dio `frames=411` y `frame_crc32=0736EB20`, igual en ejecuciones repetidas.
 
-- F5: Game Boy Color. Modelo CGB por el indicador de cabecera, dos bancos de VRAM, WRAM de 32 KiB, paletas de color, atributos de fondo y prioridades CGB, doble velocidad, HDMA general y por H-blank, MBC3 con RTC y MBC5. Validación: 276 pruebas y las pruebas `#[ignore]` superadas; cgb-acid2 con 0 píxeles distintos; Bomberman Quest (MBC5+RAM+BATTERY) en headless da `frame_crc32=4A2D1B39` a 900 fotogramas en dos ejecuciones, con la pantalla de título en color. Sin cambios en DMG: la repetición de Super Mario Land sigue dando `0736EB20` y dmg-acid2 `C1453957`.
+- F5: Game Boy Color. Modelo CGB por el indicador de cabecera, dos bancos de VRAM, WRAM de 32 KiB, paletas de color, atributos de fondo y prioridades CGB, doble velocidad, HDMA general y por H-blank, MBC3 con RTC y MBC5. Validación: 276 pruebas y las pruebas `#[ignore]` superadas; cgb-acid2 con 0 píxeles distintos; Bomberman Quest (MBC5+RAM+BATTERY) en headless da `frame_crc32=4A2D1B39` a 900 fotogramas en dos ejecuciones, con la pantalla de título en color. El usuario jugó Bomberman Quest en la GUI sin incidencias y guardó un estado en la ranura 0. Sin cambios en DMG: la repetición de Super Mario Land sigue dando `0736EB20` y dmg-acid2 `C1453957`.
+
+- F6: NES. Crate `ninrust_nes`: CPU 2A03 con opcodes no oficiales, PPU 2C02 por punto, APU con DMC, bus con DMA de OAM y DMC, dos mandos, iNES y NES 2.0, mapeadores 0, 1, 2, 3, 4, 5, 7, 50, 66, 69 y 71, PAL (2A07/2C07) con detección automática y ajuste por juego, reglas de compatibilidad (MMC3: un reloj del contador por línea en la fase de sprites; MMC5: con sprites 8x8 todo el CHR usa el último juego escrito), estados (versión 1) y `.sav`. Validación: 539 pruebas en el workspace; nestest coincide en 8991 líneas; blargg all_instrs (16), instr_timing, apu_test (8), ppu_vbl_nmi (10), cpu_interrupts (5) y mmc3_1 a mmc3_5 superados, y mmc3_6 con el fallo MMC3A esperado. Las 53 ROM NES del usuario se ejecutan 900 fotogramas en headless con el mismo `frame_crc32` en dos ejecuciones y gráficos correctos.
 
 Pendiente, en orden:
 
-- **F6 NES.** 53 ROM del usuario; alcance de mapeadores según inventario.
 - **F7 Game Boy Advance.** BIOS HLE.
 - **F8 Mega Drive.** 9 ROM del usuario.
 - **F9 SNES.** 14 ROM del usuario; un título HiROM con DSP-1 necesita HLE del DSP-1.

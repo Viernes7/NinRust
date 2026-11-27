@@ -1923,6 +1923,7 @@ dependencies = [
  "gilrs",
  "ninrust_core",
  "ninrust_gb",
+ "ninrust_nes",
  "rfd",
  "ringbuf",
  "serde",
@@ -1940,6 +1941,13 @@ dependencies = [
 
 [[package]]
 name = "ninrust_gb"
+version = "0.1.0"
+dependencies = [
+ "ninrust_core",
+]
+
+[[package]]
+name = "ninrust_nes"
 version = "0.1.0"
 dependencies = [
  "ninrust_core",

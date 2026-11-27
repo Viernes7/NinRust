@@ -7,6 +7,7 @@ pub mod header_md;
 pub mod header_nes;
 pub mod header_snes;
 pub mod loader;
+pub mod region;
 pub mod zip_reader;
 
 pub use detect::{CartridgeHeader, detect, is_supported_extension};

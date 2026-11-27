@@ -1,6 +1,10 @@
 //! Configuration data model.
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
+
+use super::region::RegionChoice;
 
 /// Whole configuration file.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
@@ -14,6 +18,9 @@ pub struct Config {
     pub paths: PathsConfig,
     /// Input bindings.
     pub input: InputConfig,
+    /// Per-game region overrides for NES games, keyed by the ROM's CRC-32 as
+    /// eight upper-case hex digits. Games set to Auto have no entry.
+    pub region_overrides: BTreeMap<String, RegionChoice>,
 }
 
 /// Video settings.
@@ -117,6 +124,24 @@ impl Default for GameBoyKeys {
 }
 
 impl Config {
+    /// The region setting stored for the ROM with this CRC-32 (Auto when none).
+    pub fn region_choice(&self, rom_crc32: u32) -> RegionChoice {
+        self.region_overrides
+            .get(&RegionChoice::key(rom_crc32))
+            .copied()
+            .unwrap_or_default()
+    }
+
+    /// Stores the region setting of a ROM; Auto removes the entry.
+    pub fn set_region_choice(&mut self, rom_crc32: u32, choice: RegionChoice) {
+        let key = RegionChoice::key(rom_crc32);
+        if choice == RegionChoice::Auto {
+            self.region_overrides.remove(&key);
+        } else {
+            self.region_overrides.insert(key, choice);
+        }
+    }
+
     /// Clamps out-of-range values; returns one warning per fix.
     pub fn sanitize(&mut self) -> Vec<String> {
         let mut warnings = Vec::new();

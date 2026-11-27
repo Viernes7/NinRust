@@ -80,7 +80,7 @@ pub fn run_system(system: &mut dyn System, opts: &HeadlessOptions) -> AppResult<
 pub fn run(opts: &HeadlessOptions) -> AppResult<HeadlessReport> {
     if let Some(path) = &opts.rom {
         let loaded = crate::rom::load_rom(path)?;
-        let mut system = crate::emu::create_system(&loaded)?;
+        let mut system = crate::emu::create_system_with(&loaded, opts.region)?;
         return run_system(system.as_mut(), opts);
     }
     let mut system = TestPatternSystem::new();

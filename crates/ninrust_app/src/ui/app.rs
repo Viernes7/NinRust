@@ -8,11 +8,13 @@ use ninrust_core::InputState;
 use super::key_setup::KeySetup;
 use super::menu_bar::{self, MenuCommand};
 use super::messages::Messages;
+use super::region_ui;
 use super::replay_ui::{self, ReplayFlags};
 use super::screen::Screen;
 use super::session::{Preflight, Session};
 use super::shortcuts::{self, UiAction};
 use super::{dialogs, fullscreen, theme};
+use crate::config::RegionChoice;
 use crate::emu::{EmuCommand, EmuEvent};
 use crate::input::gamepad::Gamepads;
 use crate::input::keyboard::keyboard_state;
@@ -78,8 +80,25 @@ impl NinRustApp {
             self.last_input = InputState::new();
             let name = self.session.rom_name.clone().unwrap_or_default();
             self.messages.info(texts::rom_loaded(&name));
-            let title = format!("{} - {name}", texts::WINDOW_TITLE);
+            let title = region_ui::window_title(&name, self.session.region());
             ctx.send_viewport_cmd(ViewportCommand::Title(title));
+        }
+    }
+
+    /// Stores the region setting of the loaded game and restarts it so the new
+    /// timing applies (the state slot is kept).
+    fn set_region(&mut self, ctx: &egui::Context, choice: RegionChoice) {
+        if !self.session.set_region_choice(choice) {
+            return;
+        }
+        let Some(path) = self.session.rom_path().map(Path::to_path_buf) else {
+            return;
+        };
+        let slot = self.session.slot();
+        self.open_rom(ctx, &path);
+        self.session.select_slot(slot);
+        if let Some(info) = self.session.region() {
+            self.messages.info(region_ui::changed_message(info));
         }
     }
 
@@ -120,6 +139,7 @@ impl NinRustApp {
                 });
             }
             MenuCommand::Reset => self.session.send(EmuCommand::Reset),
+            MenuCommand::SetRegion(choice) => self.set_region(ctx, choice),
             MenuCommand::SaveState => self.session.save_state(),
             MenuCommand::LoadState => self.session.load_state(),
             MenuCommand::SelectSlot(slot) => {
@@ -237,6 +257,7 @@ impl NinRustApp {
                 self.session.slot(),
                 self.session.has_rom(),
                 self.replay,
+                self.session.region(),
             ) {
                 self.run_command(ctx, cmd);
             }

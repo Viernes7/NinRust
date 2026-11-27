@@ -39,7 +39,8 @@ OPTIONS:
         --print-hash         Print the report (headless only)
         --serial-out <file>  Write serial output bytes (headless only)
         --load-state <file>  Load a save state before running (headless only)
-        --save-state <file>  Write a save state after running (headless only)";
+        --save-state <file>  Write a save state after running (headless only)
+        --region <r>         NES region: auto (default), ntsc or pal (headless only)";
 
 /// Usage error for an unknown flag.
 pub fn unknown_flag(flag: &str) -> String {
@@ -54,6 +55,11 @@ pub fn missing_value(flag: &str) -> String {
 /// Usage error for an invalid number.
 pub fn bad_number(flag: &str, value: &str) -> String {
     format!("Invalid value \"{value}\" for {flag}: expected a positive integer.")
+}
+
+/// Usage error for an invalid `--region` value.
+pub fn bad_region(value: &str) -> String {
+    format!("Invalid value \"{value}\" for --region: expected auto, ntsc or pal.")
 }
 
 /// Usage error for a headless-only flag used without `--headless`.
@@ -183,6 +189,7 @@ mod tests {
             "--serial-out",
             "--load-state",
             "--save-state",
+            "--region",
         ] {
             assert!(USAGE.contains(f), "missing {f}");
         }

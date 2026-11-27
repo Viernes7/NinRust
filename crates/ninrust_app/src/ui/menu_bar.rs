@@ -2,10 +2,12 @@
 
 use eframe::egui::{self, KeyboardShortcut};
 
+use super::region_ui;
 use super::replay_ui::ReplayFlags;
 use super::shortcuts;
 use super::theme;
-use crate::config::Config;
+use crate::config::{Config, RegionChoice};
+use crate::rom::region::RegionInfo;
 use crate::texts;
 
 /// Height reserved for the menu bar when sizing the window.
@@ -22,6 +24,8 @@ pub enum MenuCommand {
     TogglePause,
     /// Emulation > Reset.
     Reset,
+    /// Emulation > Region (NES) > Auto / NTSC / PAL.
+    SetRegion(RegionChoice),
     /// State > Save state.
     SaveState,
     /// State > Load state.
@@ -72,6 +76,7 @@ pub fn show(
     slot: u8,
     has_rom: bool,
     replay: ReplayFlags,
+    region: Option<RegionInfo>,
 ) -> Vec<MenuCommand> {
     let mut out = Vec::new();
     egui::TopBottomPanel::top("menu_bar").show(ctx, |ui| {
@@ -93,6 +98,8 @@ pub fn show(
                 if item(ui, "Reset", Some(&shortcuts::RESET)) {
                     out.push(MenuCommand::Reset);
                 }
+                ui.separator();
+                region_ui::region_menu(ui, region, &mut out);
             });
             ui.menu_button("State", |ui| state_menu(ui, slot, has_rom, &mut out));
             ui.menu_button("Replay", |ui| replay_menu(ui, has_rom, replay, &mut out));
@@ -103,6 +110,8 @@ pub fn show(
                 }
             });
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                region_ui::status_label(ui, region);
+                ui.add_space(8.0);
                 if replay.recording {
                     ui.colored_label(theme::ERROR, "\u{25cf} REC");
                 } else if replay.playing {

@@ -3,6 +3,7 @@ resolver = "3"
 members = [
     "crates/ninrust_core",
     "crates/ninrust_gb",
+    "crates/ninrust_nes",
     "crates/ninrust_app",
 ]
 

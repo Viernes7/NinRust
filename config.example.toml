@@ -26,3 +26,9 @@ a      = "X"
 b      = "Z"
 select = "Backspace"
 start  = "Enter"
+
+# Per-game NES region override, keyed by the ROM's CRC-32 (8 hex digits).
+# Values: "ntsc" or "pal". Games not listed use automatic detection (header,
+# known ROMs, file-name tags). Normally set from Options > NES region.
+[region_overrides]
+# CAA9A4EA = "pal"

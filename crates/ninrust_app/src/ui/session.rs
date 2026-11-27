@@ -6,9 +6,10 @@ use ninrust_core::System;
 
 use super::messages::Messages;
 use crate::audio::{self, AudioControl, AudioOutput};
-use crate::config::{Config, load_or_create, save_config};
+use crate::config::{Config, RegionChoice, load_or_create, save_config};
 use crate::emu::{self, EmuCommand, EmuHandle};
 use crate::rom::load_rom;
+use crate::rom::region::RegionInfo;
 use crate::storage::atomic::read_optional;
 use crate::storage::paths::AppPaths;
 use crate::{logging, texts};
@@ -80,6 +81,9 @@ pub struct Session {
     audio_error_shown: bool,
     slot: u8,
     rom_stem: Option<String>,
+    rom_path: Option<PathBuf>,
+    rom_crc32: u32,
+    region: Option<RegionInfo>,
 }
 
 impl Session {
@@ -96,6 +100,9 @@ impl Session {
             audio_error_shown: false,
             slot: 0,
             rom_stem: None,
+            rom_path: None,
+            rom_crc32: 0,
+            region: None,
         };
         session.start_system(emu::test_pattern(), INITIAL_SAMPLE_RATE, None, messages);
         session
@@ -123,7 +130,9 @@ impl Session {
             Ok(l) => l,
             Err(e) => return fail(messages, e),
         };
-        let mut system = match emu::create_system(&loaded) {
+        let choice = self.config.region_choice(loaded.rom.crc32());
+        let region = emu::region_info(&loaded, choice);
+        let mut system = match emu::create_system_with(&loaded, choice) {
             Ok(s) => s,
             Err(e) => return fail(messages, e),
         };
@@ -146,8 +155,31 @@ impl Session {
         self.start_system(system, rate, battery, messages);
         self.rom_name = Some(loaded.rom.name().to_string());
         self.rom_stem = Some(stem);
+        self.rom_path = Some(path.to_path_buf());
+        self.rom_crc32 = loaded.rom.crc32();
+        self.region = region;
         self.slot = 0;
         true
+    }
+
+    /// Path of the loaded ROM, if any.
+    pub fn rom_path(&self) -> Option<&Path> {
+        self.rom_path.as_deref()
+    }
+
+    /// Region the loaded NES game runs with (`None` for other systems or no ROM).
+    pub fn region(&self) -> Option<RegionInfo> {
+        self.region
+    }
+
+    /// Stores the region setting of the loaded NES game. Returns true when the
+    /// game must be reloaded for it to take effect.
+    pub fn set_region_choice(&mut self, choice: RegionChoice) -> bool {
+        let Some(current) = self.region else {
+            return false;
+        };
+        self.config.set_region_choice(self.rom_crc32, choice);
+        current.choice != choice
     }
 
     /// File stem of the loaded ROM, if any.

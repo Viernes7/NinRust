@@ -9,6 +9,6 @@ pub mod state_io;
 pub mod thread;
 
 pub use command::{EmuCommand, EmuEvent};
-pub use factory::{create_system, test_pattern};
+pub use factory::{create_system, create_system_with, region_info, test_pattern};
 pub use pacing::{FramePacer, PaceAction, audio_needs_frame, target_queue_samples};
 pub use thread::{EmuHandle, SharedFrame};
