@@ -95,6 +95,10 @@ impl NinRustApp {
             UiAction::ToggleFullscreen => MenuCommand::SetFullscreen(!cfg.video.fullscreen),
             UiAction::ToggleMute => MenuCommand::SetMuted(!cfg.audio.muted),
             UiAction::ExitFullscreen => MenuCommand::SetFullscreen(false),
+            UiAction::SaveState => MenuCommand::SaveState,
+            UiAction::LoadState => MenuCommand::LoadState,
+            UiAction::PrevSlot => MenuCommand::PrevSlot,
+            UiAction::NextSlot => MenuCommand::NextSlot,
         }
     }
 
@@ -111,6 +115,20 @@ impl NinRustApp {
                 });
             }
             MenuCommand::Reset => self.session.send(EmuCommand::Reset),
+            MenuCommand::SaveState => self.session.save_state(),
+            MenuCommand::LoadState => self.session.load_state(),
+            MenuCommand::SelectSlot(slot) => {
+                self.session.select_slot(slot);
+                self.announce_slot();
+            }
+            MenuCommand::PrevSlot => {
+                self.session.prev_slot();
+                self.announce_slot();
+            }
+            MenuCommand::NextSlot => {
+                self.session.next_slot();
+                self.announce_slot();
+            }
             MenuCommand::SetScale(scale) => {
                 self.session.config.video.scale = scale;
                 let size = self.screen.frame_size() * f32::from(scale);
@@ -132,6 +150,11 @@ impl NinRustApp {
             MenuCommand::ConfigureKeys => self.key_setup.open = true,
             MenuCommand::About => self.show_about = true,
         }
+    }
+
+    fn announce_slot(&mut self) {
+        let slot = self.session.slot();
+        self.messages.info(texts::state_slot_selected(slot));
     }
 
     fn collect_input(&mut self, ctx: &egui::Context) {
@@ -178,19 +201,30 @@ impl NinRustApp {
         let Some(emu) = self.session.emu() else {
             return;
         };
-        let mut errors = Vec::new();
-        while let Some(EmuEvent::Error(text)) = emu.try_event() {
-            errors.push(text);
+        let mut events = Vec::new();
+        while let Some(event) = emu.try_event() {
+            events.push(event);
         }
-        for text in errors {
-            self.messages.error(text);
+        for event in events {
+            match event {
+                EmuEvent::Error(text) => self.messages.error(text),
+                EmuEvent::Notice(text) => self.messages.warn(text),
+                EmuEvent::StateSaved(s) => self.messages.info(texts::state_saved(s)),
+                EmuEvent::StateLoaded(s) => self.messages.info(texts::state_loaded(s)),
+            }
         }
     }
 
     fn draw(&mut self, ctx: &egui::Context) {
         let fullscreen = self.session.config.video.fullscreen;
         if !fullscreen {
-            for cmd in menu_bar::show(ctx, &self.session.config, self.paused) {
+            for cmd in menu_bar::show(
+                ctx,
+                &self.session.config,
+                self.paused,
+                self.session.slot(),
+                self.session.has_rom(),
+            ) {
                 self.run_command(ctx, cmd);
             }
         }

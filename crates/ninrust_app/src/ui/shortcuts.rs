@@ -17,6 +17,14 @@ pub enum UiAction {
     ToggleMute,
     /// Leave fullscreen (Escape).
     ExitFullscreen,
+    /// Save the active state slot.
+    SaveState,
+    /// Load the active state slot.
+    LoadState,
+    /// Select the previous slot.
+    PrevSlot,
+    /// Select the next slot.
+    NextSlot,
 }
 
 /// Shortcut of "Open ROM".
@@ -32,14 +40,27 @@ pub const MUTE: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key
 /// Escape, only active in fullscreen.
 pub const ESCAPE: KeyboardShortcut = KeyboardShortcut::new(Modifiers::NONE, Key::Escape);
 
-/// Every binding; F5/F6/F7/F8/F2 are reserved for later phases.
-pub const TABLE: [(UiAction, KeyboardShortcut); 6] = [
+/// Shortcut of "Save state".
+pub const SAVE_STATE: KeyboardShortcut = KeyboardShortcut::new(Modifiers::NONE, Key::F5);
+/// Shortcut of "Previous slot".
+pub const PREV_SLOT: KeyboardShortcut = KeyboardShortcut::new(Modifiers::NONE, Key::F6);
+/// Shortcut of "Next slot".
+pub const NEXT_SLOT: KeyboardShortcut = KeyboardShortcut::new(Modifiers::NONE, Key::F7);
+/// Shortcut of "Load state".
+pub const LOAD_STATE: KeyboardShortcut = KeyboardShortcut::new(Modifiers::NONE, Key::F8);
+
+/// Every binding; F2 is still reserved for a later phase.
+pub const TABLE: [(UiAction, KeyboardShortcut); 10] = [
     (UiAction::OpenRom, OPEN_ROM),
     (UiAction::TogglePause, PAUSE),
     (UiAction::Reset, RESET),
     (UiAction::ToggleFullscreen, FULLSCREEN),
     (UiAction::ToggleMute, MUTE),
     (UiAction::ExitFullscreen, ESCAPE),
+    (UiAction::SaveState, SAVE_STATE),
+    (UiAction::LoadState, LOAD_STATE),
+    (UiAction::PrevSlot, PREV_SLOT),
+    (UiAction::NextSlot, NEXT_SLOT),
 ];
 
 /// Consumes the pressed shortcuts. Nothing is consumed while `blocked`
@@ -73,9 +94,23 @@ mod tests {
 
     #[test]
     fn no_reserved_function_keys() {
-        let reserved = [Key::F2, Key::F5, Key::F6, Key::F7, Key::F8];
+        let reserved = [Key::F2];
         for (_, s) in TABLE.iter() {
             assert!(!reserved.contains(&s.logical_key));
         }
+    }
+
+    #[test]
+    fn state_keys_map_to_actions() {
+        let find = |key| {
+            TABLE
+                .iter()
+                .find(|(_, s)| s.logical_key == key)
+                .map(|(a, _)| *a)
+        };
+        assert_eq!(find(Key::F5), Some(UiAction::SaveState));
+        assert_eq!(find(Key::F6), Some(UiAction::PrevSlot));
+        assert_eq!(find(Key::F7), Some(UiAction::NextSlot));
+        assert_eq!(find(Key::F8), Some(UiAction::LoadState));
     }
 }

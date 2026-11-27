@@ -1,8 +1,10 @@
-//! Emulation thread, commands, pacing and core factory.
+//! Emulation thread, commands, pacing, persistence and core factory.
 
+pub mod battery;
 pub mod command;
 pub mod factory;
 pub mod pacing;
+pub mod state_io;
 pub mod thread;
 
 pub use command::{EmuCommand, EmuEvent};

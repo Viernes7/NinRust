@@ -20,6 +20,16 @@ pub enum MenuCommand {
     TogglePause,
     /// Emulation > Reset.
     Reset,
+    /// State > Save state.
+    SaveState,
+    /// State > Load state.
+    LoadState,
+    /// State > Slot > n.
+    SelectSlot(u8),
+    /// State > Previous slot.
+    PrevSlot,
+    /// State > Next slot.
+    NextSlot,
     /// Options > Scale.
     SetScale(u8),
     /// Options > Smooth filtering.
@@ -49,7 +59,13 @@ fn item(ui: &mut egui::Ui, label: &str, shortcut: Option<&KeyboardShortcut>) -> 
 }
 
 /// Draws the menu bar panel and returns the chosen commands.
-pub fn show(ctx: &egui::Context, config: &Config, paused: bool) -> Vec<MenuCommand> {
+pub fn show(
+    ctx: &egui::Context,
+    config: &Config,
+    paused: bool,
+    slot: u8,
+    has_rom: bool,
+) -> Vec<MenuCommand> {
     let mut out = Vec::new();
     egui::TopBottomPanel::top("menu_bar").show(ctx, |ui| {
         egui::MenuBar::new().ui(ui, |ui| {
@@ -71,6 +87,7 @@ pub fn show(ctx: &egui::Context, config: &Config, paused: bool) -> Vec<MenuComma
                     out.push(MenuCommand::Reset);
                 }
             });
+            ui.menu_button("State", |ui| state_menu(ui, slot, has_rom, &mut out));
             ui.menu_button("Options", |ui| options_menu(ui, config, &mut out));
             ui.menu_button("Help", |ui| {
                 if item(ui, "About NinRust", None) {
@@ -80,6 +97,33 @@ pub fn show(ctx: &egui::Context, config: &Config, paused: bool) -> Vec<MenuComma
         });
     });
     out
+}
+
+fn state_menu(ui: &mut egui::Ui, slot: u8, has_rom: bool, out: &mut Vec<MenuCommand>) {
+    ui.add_enabled_ui(has_rom, |ui| {
+        if item(ui, "Save state", Some(&shortcuts::SAVE_STATE)) {
+            out.push(MenuCommand::SaveState);
+        }
+        if item(ui, "Load state", Some(&shortcuts::LOAD_STATE)) {
+            out.push(MenuCommand::LoadState);
+        }
+        ui.menu_button("Slot", |ui| {
+            let mut chosen = slot;
+            for n in 0..=9u8 {
+                ui.radio_value(&mut chosen, n, n.to_string());
+            }
+            if chosen != slot {
+                out.push(MenuCommand::SelectSlot(chosen));
+                ui.close();
+            }
+        });
+        if item(ui, "Previous slot", Some(&shortcuts::PREV_SLOT)) {
+            out.push(MenuCommand::PrevSlot);
+        }
+        if item(ui, "Next slot", Some(&shortcuts::NEXT_SLOT)) {
+            out.push(MenuCommand::NextSlot);
+        }
+    });
 }
 
 fn options_menu(ui: &mut egui::Ui, config: &Config, out: &mut Vec<MenuCommand>) {

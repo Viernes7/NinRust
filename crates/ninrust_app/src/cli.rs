@@ -21,6 +21,10 @@ pub struct HeadlessOptions {
     pub print_hash: bool,
     /// Destination of the serial output bytes.
     pub serial_out: Option<PathBuf>,
+    /// Save state to restore before running.
+    pub load_state: Option<PathBuf>,
+    /// Destination of the save state written after running.
+    pub save_state: Option<PathBuf>,
 }
 
 impl Default for HeadlessOptions {
@@ -32,6 +36,8 @@ impl Default for HeadlessOptions {
             dump_frame: None,
             print_hash: false,
             serial_out: None,
+            load_state: None,
+            save_state: None,
         }
     }
 }
@@ -124,6 +130,14 @@ where
                 opts.serial_out = Some(value(&mut it, "--serial-out")?);
                 headless_flag.get_or_insert("--serial-out");
             }
+            "--load-state" => {
+                opts.load_state = Some(value(&mut it, "--load-state")?);
+                headless_flag.get_or_insert("--load-state");
+            }
+            "--save-state" => {
+                opts.save_state = Some(value(&mut it, "--save-state")?);
+                headless_flag.get_or_insert("--save-state");
+            }
             s if s.starts_with('-') && s.len() > 1 => return usage_err(texts::unknown_flag(s)),
             _ => {
                 if positional.is_some() {
@@ -183,6 +197,20 @@ mod tests {
             ..HeadlessOptions::default()
         };
         assert_eq!(c, Command::Headless(expected));
+    }
+
+    #[test]
+    fn state_flags() {
+        let c = p(&["--headless", "--load-state", "a.st", "--save-state", "b.st"]).unwrap();
+        let expected = HeadlessOptions {
+            load_state: Some("a.st".into()),
+            save_state: Some("b.st".into()),
+            ..HeadlessOptions::default()
+        };
+        assert_eq!(c, Command::Headless(expected));
+        assert!(is_usage(p(&["--load-state", "a.st"])));
+        assert!(is_usage(p(&["--save-state", "a.st"])));
+        assert!(is_usage(p(&["--headless", "--save-state"])));
     }
 
     #[test]

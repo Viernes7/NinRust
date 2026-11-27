@@ -6,6 +6,7 @@ use ninrust_core::{InputState, System, TestPatternSystem};
 
 use crate::cli::HeadlessOptions;
 use crate::error::{AppError, AppResult};
+use crate::storage::atomic::write_atomic;
 use crate::texts;
 
 /// Summary of a headless run.
@@ -27,6 +28,10 @@ fn write_file(path: &Path, data: &[u8]) -> AppResult<()> {
 
 /// Runs `system` for `opts.frames` frames as fast as possible.
 pub fn run_system(system: &mut dyn System, opts: &HeadlessOptions) -> AppResult<HeadlessReport> {
+    if let Some(path) = &opts.load_state {
+        let data = std::fs::read(path).map_err(|e| AppError::io(path, e))?;
+        system.load_state(&data)?;
+    }
     let input = InputState::new();
     let mut audio: Vec<i16> = Vec::new();
     let mut serial: Vec<u8> = Vec::new();
@@ -37,6 +42,9 @@ pub fn run_system(system: &mut dyn System, opts: &HeadlessOptions) -> AppResult<
         system.drain_audio(&mut audio);
         audio_samples += audio.len() as u64;
         system.drain_serial(&mut serial);
+    }
+    if let Some(path) = &opts.save_state {
+        write_atomic(path, &system.save_state())?;
     }
     if let Some(path) = &opts.dump_frame {
         write_file(path, &system.frame().to_ppm())?;
@@ -107,6 +115,46 @@ mod tests {
         let data = std::fs::read(&path).unwrap();
         assert!(data.starts_with(b"P6\n160 144\n255\n"));
         assert_eq!(data.len(), 15 + 160 * 144 * 3);
+    }
+
+    fn state_path(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join("ninrust-tests");
+        std::fs::create_dir_all(&dir).unwrap();
+        dir.join(format!("{name}-{}.state", std::process::id()))
+    }
+
+    #[test]
+    fn save_and_load_state_continue_identically() {
+        let path = state_path("resume");
+        let straight = run(&opts(20)).unwrap();
+        let save = HeadlessOptions {
+            save_state: Some(path.clone()),
+            ..opts(10)
+        };
+        run(&save).unwrap();
+        let load = HeadlessOptions {
+            load_state: Some(path),
+            ..opts(10)
+        };
+        let mut system = TestPatternSystem::new();
+        let resumed = run_system(&mut system, &load).unwrap();
+        assert_eq!(resumed.frame_crc32, straight.frame_crc32);
+    }
+
+    #[test]
+    fn corrupt_state_is_an_error() {
+        let path = state_path("corrupt");
+        std::fs::write(&path, b"garbage").unwrap();
+        let o = HeadlessOptions {
+            load_state: Some(path),
+            ..opts(1)
+        };
+        assert!(run(&o).is_err());
+        let missing = HeadlessOptions {
+            load_state: Some("definitely-missing.state".into()),
+            ..opts(1)
+        };
+        assert!(run(&missing).is_err());
     }
 
     #[test]

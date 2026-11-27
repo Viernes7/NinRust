@@ -181,7 +181,7 @@ mod tests {
             output.channels(),
             sink.target_samples()
         );
-        let mut handle = EmuHandle::spawn(test_pattern(), Some(sink)).expect("spawn");
+        let mut handle = EmuHandle::spawn(test_pattern(), Some(sink), None).expect("spawn");
         std::thread::sleep(Duration::from_millis(1500));
         let frames = handle.with_frame(|f| f.number).unwrap_or(0);
         println!("frames emulated: {frames}");

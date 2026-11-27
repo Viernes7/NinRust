@@ -37,7 +37,9 @@ OPTIONS:
         --input <file>       Input replay file (headless only)
         --dump-frame <file>  Write the last frame as PPM (headless only)
         --print-hash         Print the report (headless only)
-        --serial-out <file>  Write serial output bytes (headless only)";
+        --serial-out <file>  Write serial output bytes (headless only)
+        --load-state <file>  Load a save state before running (headless only)
+        --save-state <file>  Write a save state after running (headless only)";
 
 /// Usage error for an unknown flag.
 pub fn unknown_flag(flag: &str) -> String {
@@ -91,6 +93,44 @@ pub fn rom_loaded(name: &str) -> String {
 pub fn unknown_key(button: &str, name: &str, fallback: &str) -> String {
     format!("Unknown key \"{name}\" for {button}; using \"{fallback}\".")
 }
+
+// ----- Persistence (F3) -----
+
+/// Info after a save state was written.
+pub fn state_saved(slot: u8) -> String {
+    format!("State saved to slot {slot}.")
+}
+
+/// Info after a save state was restored.
+pub fn state_loaded(slot: u8) -> String {
+    format!("State loaded from slot {slot}.")
+}
+
+/// Warning when loading a slot that has no file.
+pub fn state_slot_empty(slot: u8) -> String {
+    format!("Slot {slot} is empty.")
+}
+
+/// Info after the active slot changed.
+pub fn state_slot_selected(slot: u8) -> String {
+    format!("Save state slot {slot} selected.")
+}
+
+/// Error when a save state could not be written or read.
+pub fn state_failed(slot: u8, reason: &str) -> String {
+    format!("Save state slot {slot} failed: {reason}")
+}
+
+/// Error when battery RAM could not be written.
+pub fn battery_save_failed(reason: &str) -> String {
+    format!("Could not write the battery save: {reason}")
+}
+
+/// Warning when an existing battery save could not be restored.
+pub fn battery_load_failed(reason: &str) -> String {
+    format!("Could not load the battery save: {reason}")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -110,6 +150,8 @@ mod tests {
             "--dump-frame",
             "--print-hash",
             "--serial-out",
+            "--load-state",
+            "--save-state",
         ] {
             assert!(USAGE.contains(f), "missing {f}");
         }

@@ -1,5 +1,6 @@
 //! The emulation thread and the handle the UI uses to drive it.
 
+use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::JoinHandle;
@@ -7,10 +8,13 @@ use std::time::{Duration, Instant};
 
 use ninrust_core::{FrameBuffer, InputState, System};
 
+use super::battery::BatterySaver;
 use super::command::{EmuCommand, EmuEvent};
 use super::pacing::{FramePacer, PaceAction, audio_needs_frame};
+use super::state_io;
 use crate::audio::AudioSink;
 use crate::error::{AppError, AppResult};
+use crate::{logging, texts};
 
 /// Maximum frames run in a row before commands are checked again.
 const MAX_FRAMES_PER_BURST: u32 = 3;
@@ -40,7 +44,13 @@ pub struct EmuHandle {
 
 impl EmuHandle {
     /// Starts the emulation thread, which takes ownership of `system`/`audio`.
-    pub fn spawn(system: Box<dyn System>, audio: Option<AudioSink>) -> AppResult<EmuHandle> {
+    /// With `battery`, dirty battery RAM is written to that file periodically
+    /// and when the thread stops.
+    pub fn spawn(
+        system: Box<dyn System>,
+        audio: Option<AudioSink>,
+        battery: Option<PathBuf>,
+    ) -> AppResult<EmuHandle> {
         let info = system.info();
         let shared = Arc::new(Mutex::new(SharedFrame {
             frame: FrameBuffer::new(info.width, info.height),
@@ -52,11 +62,13 @@ impl EmuHandle {
             system,
             audio,
             commands: command_rx,
-            _events: event_tx,
+            events: event_tx,
             shared: Arc::clone(&shared),
             input: InputState::new(),
             paused: false,
             quit: false,
+            battery: battery.map(BatterySaver::new),
+            battery_error_reported: false,
         };
         let join = std::thread::Builder::new()
             .name("ninrust-emu".into())
@@ -109,11 +121,13 @@ struct Worker {
     system: Box<dyn System>,
     audio: Option<AudioSink>,
     commands: Receiver<EmuCommand>,
-    _events: Sender<EmuEvent>,
+    events: Sender<EmuEvent>,
     shared: Arc<Mutex<SharedFrame>>,
     input: InputState,
     paused: bool,
     quit: bool,
+    battery: Option<BatterySaver>,
+    battery_error_reported: bool,
 }
 
 impl Worker {
@@ -123,11 +137,61 @@ impl Worker {
             EmuCommand::Pause => self.paused = true,
             EmuCommand::Resume => self.paused = false,
             EmuCommand::Reset => self.system.reset(),
+            EmuCommand::SaveState { slot, path } => {
+                let event = match state_io::save_to(self.system.as_ref(), &path) {
+                    Ok(()) => EmuEvent::StateSaved(slot),
+                    Err(e) => self.state_error(slot, &e),
+                };
+                let _ = self.events.send(event);
+            }
+            EmuCommand::LoadState { slot, path } => {
+                let event = match state_io::load_from(self.system.as_mut(), &path) {
+                    Ok(true) => EmuEvent::StateLoaded(slot),
+                    Ok(false) => EmuEvent::Notice(texts::state_slot_empty(slot)),
+                    Err(e) => self.state_error(slot, &e),
+                };
+                let _ = self.events.send(event);
+            }
             EmuCommand::Quit => self.quit = true,
         }
     }
 
+    fn state_error(&self, slot: u8, e: &AppError) -> EmuEvent {
+        let msg = texts::state_failed(slot, &e.to_string());
+        logging::error(&msg);
+        EmuEvent::Error(msg)
+    }
+
+    /// Flushes battery RAM, reporting only the first failure of a streak.
+    fn flush_battery(&mut self, periodic: bool) {
+        let Some(saver) = self.battery.as_mut() else {
+            return;
+        };
+        let result = if periodic {
+            saver.on_frame(self.system.as_mut())
+        } else {
+            saver.flush(self.system.as_mut())
+        };
+        match result {
+            Ok(true) => self.battery_error_reported = false,
+            Ok(false) => {}
+            Err(e) => {
+                let msg = texts::battery_save_failed(&e.to_string());
+                logging::error(&msg);
+                if !self.battery_error_reported {
+                    self.battery_error_reported = true;
+                    let _ = self.events.send(EmuEvent::Error(msg));
+                }
+            }
+        }
+    }
+
     fn run(mut self, frame_rate: f64) {
+        self.run_loop(frame_rate);
+        self.flush_battery(false);
+    }
+
+    fn run_loop(&mut self, frame_rate: f64) {
         let clock = Instant::now();
         let mut pacer = FramePacer::new(frame_rate);
         let mut was_paused = false;
@@ -206,60 +270,11 @@ impl Worker {
             dst.copy_from_slice(src);
         }
         shared.number += 1;
+        drop(shared);
+        self.flush_battery(true);
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::emu::factory::test_pattern;
-
-    fn number(h: &EmuHandle) -> u64 {
-        h.with_frame(|f| f.number).unwrap_or(0)
-    }
-
-    fn wait_until(h: &EmuHandle, target: u64) -> bool {
-        let start = Instant::now();
-        while start.elapsed() < Duration::from_secs(2) {
-            if number(h) >= target {
-                return true;
-            }
-            std::thread::sleep(Duration::from_millis(5));
-        }
-        false
-    }
-
-    #[test]
-    fn runs_pauses_resumes_and_shuts_down() {
-        let mut h = EmuHandle::spawn(test_pattern(), None).expect("spawn");
-        assert!(wait_until(&h, 30), "frames did not advance");
-        h.send(EmuCommand::Pause);
-        std::thread::sleep(Duration::from_millis(150));
-        let paused_at = number(&h);
-        std::thread::sleep(Duration::from_millis(300));
-        assert!(number(&h) <= paused_at + 3);
-        h.send(EmuCommand::Resume);
-        assert!(wait_until(&h, paused_at + 10), "did not resume");
-        let start = Instant::now();
-        h.shutdown();
-        h.shutdown();
-        assert!(start.elapsed() < Duration::from_secs(2));
-    }
-
-    #[test]
-    fn drop_joins_without_hanging() {
-        let h = EmuHandle::spawn(test_pattern(), None).expect("spawn");
-        let start = Instant::now();
-        drop(h);
-        assert!(start.elapsed() < Duration::from_secs(2));
-    }
-
-    #[test]
-    fn frame_has_pixels_and_events_are_empty() {
-        let h = EmuHandle::spawn(test_pattern(), None).expect("spawn");
-        assert!(wait_until(&h, 1));
-        let len = h.with_frame(|f| f.frame.pixels().len()).unwrap_or(0);
-        assert_eq!(len, 160 * 144 * 4);
-        assert!(h.try_event().is_none());
-    }
-}
+#[path = "thread_tests.rs"]
+mod tests;

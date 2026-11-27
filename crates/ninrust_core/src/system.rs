@@ -124,6 +124,11 @@ pub trait System: Send {
     fn load_battery_ram(&mut self, _data: &[u8]) -> CoreResult<()> {
         Ok(())
     }
+    /// Returns whether battery RAM was written since the last call, then
+    /// clears the flag. Restoring RAM with `load_battery_ram` does not set it.
+    fn take_battery_dirty(&mut self) -> bool {
+        false
+    }
     /// Appends bytes sent over the serial port (used by Game Boy test ROMs).
     fn drain_serial(&mut self, _out: &mut Vec<u8>) {}
 }

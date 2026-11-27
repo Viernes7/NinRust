@@ -9,6 +9,7 @@ use crate::audio::{self, AudioControl, AudioOutput};
 use crate::config::{Config, load_or_create, save_config};
 use crate::emu::{self, EmuCommand, EmuHandle};
 use crate::rom::load_rom;
+use crate::storage::atomic::read_optional;
 use crate::storage::paths::AppPaths;
 use crate::{logging, texts};
 
@@ -77,6 +78,8 @@ pub struct Session {
     emu: Option<EmuHandle>,
     audio: Option<AudioOutput>,
     audio_error_shown: bool,
+    slot: u8,
+    rom_stem: Option<String>,
 }
 
 impl Session {
@@ -91,8 +94,10 @@ impl Session {
             emu: None,
             audio: None,
             audio_error_shown: false,
+            slot: 0,
+            rom_stem: None,
         };
-        session.start_system(emu::test_pattern(), INITIAL_SAMPLE_RATE, messages);
+        session.start_system(emu::test_pattern(), INITIAL_SAMPLE_RATE, None, messages);
         session
     }
 
@@ -110,12 +115,15 @@ impl Session {
 
     /// Loads a ROM and replaces the running system; on failure the current
     /// system keeps running. Returns whether the system was replaced.
+    ///
+    /// Once the new system exists, the old emulation thread is stopped (and
+    /// its final battery flush done) before the new `.sav` is read.
     pub fn open_rom(&mut self, path: &Path, messages: &mut Messages) -> bool {
         let loaded = match load_rom(path) {
             Ok(l) => l,
             Err(e) => return fail(messages, e),
         };
-        let system = match emu::create_system(&loaded) {
+        let mut system = match emu::create_system(&loaded) {
             Ok(s) => s,
             Err(e) => return fail(messages, e),
         };
@@ -123,12 +131,79 @@ impl Session {
             self.config.paths.last_rom_dir = dir.to_string_lossy().into_owned();
         }
         let rate = system.info().sample_rate;
-        self.start_system(system, rate, messages);
+        let stem = path
+            .file_stem()
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "rom".to_string());
+        // The old thread must be joined (final .sav flush done) before the
+        // new system reads the .sav; see `stop_then`.
+        let paths = &self.paths;
+        let battery = stop_then(
+            &mut self.emu,
+            |mut old| old.shutdown(),
+            || load_battery(paths, &stem, system.as_mut(), messages),
+        );
+        self.start_system(system, rate, battery, messages);
         self.rom_name = Some(loaded.rom.name().to_string());
+        self.rom_stem = Some(stem);
+        self.slot = 0;
         true
     }
 
-    fn start_system(&mut self, system: Box<dyn System>, rate: u32, messages: &mut Messages) {
+    /// Asks the emulation thread to save the active slot.
+    pub fn save_state(&self) {
+        if let Some(stem) = &self.rom_stem {
+            let path = self.paths.state_file(stem, self.slot);
+            self.send(EmuCommand::SaveState {
+                slot: self.slot,
+                path,
+            });
+        }
+    }
+
+    /// Asks the emulation thread to load the active slot.
+    pub fn load_state(&self) {
+        if let Some(stem) = &self.rom_stem {
+            let path = self.paths.state_file(stem, self.slot);
+            self.send(EmuCommand::LoadState {
+                slot: self.slot,
+                path,
+            });
+        }
+    }
+
+    /// Active state slot (0..=9).
+    pub fn slot(&self) -> u8 {
+        self.slot
+    }
+
+    /// Whether a ROM (not the test pattern) is loaded.
+    pub fn has_rom(&self) -> bool {
+        self.rom_stem.is_some()
+    }
+
+    /// Selects a slot, clamped to 0..=9.
+    pub fn select_slot(&mut self, slot: u8) {
+        self.slot = clamp_slot(slot);
+    }
+
+    /// Selects the next slot, wrapping 9 to 0.
+    pub fn next_slot(&mut self) {
+        self.slot = next_slot(self.slot);
+    }
+
+    /// Selects the previous slot, wrapping 0 to 9.
+    pub fn prev_slot(&mut self) {
+        self.slot = prev_slot(self.slot);
+    }
+
+    fn start_system(
+        &mut self,
+        system: Box<dyn System>,
+        rate: u32,
+        battery: Option<PathBuf>,
+        messages: &mut Messages,
+    ) {
         if let Some(mut old) = self.emu.take() {
             old.shutdown();
         }
@@ -146,7 +221,7 @@ impl Session {
                 None
             }
         };
-        match EmuHandle::spawn(system, sink) {
+        match EmuHandle::spawn(system, sink, battery) {
             Ok(handle) => self.emu = Some(handle),
             Err(e) => {
                 messages.error(e.to_string());
@@ -166,7 +241,96 @@ impl Session {
     }
 }
 
+/// Reads the `.sav` of `stem` into `system` when it has battery RAM and
+/// returns the path to keep flushing to.
+fn load_battery(
+    paths: &AppPaths,
+    stem: &str,
+    system: &mut dyn System,
+    messages: &mut Messages,
+) -> Option<PathBuf> {
+    system.battery_ram()?;
+    let file = paths.battery_file(stem);
+    match read_optional(&file) {
+        Ok(Some(data)) => {
+            if let Err(e) = system.load_battery_ram(&data) {
+                messages.warn(texts::battery_load_failed(&e.to_string()));
+            }
+        }
+        Ok(None) => {}
+        Err(e) => messages.warn(texts::battery_load_failed(&e.to_string())),
+    }
+    Some(file)
+}
+
+/// Takes the value out of `slot`, stops it, and only then runs `then`.
+///
+/// The old emulation thread flushes its final battery RAM to the `.sav` when
+/// it stops, so the new system may only read that file after the join.
+fn stop_then<T, R>(slot: &mut Option<T>, stop: impl FnOnce(T), then: impl FnOnce() -> R) -> R {
+    if let Some(old) = slot.take() {
+        stop(old);
+    }
+    then()
+}
+
 fn fail(messages: &mut Messages, error: crate::AppError) -> bool {
     messages.error(error.to_string());
     false
+}
+
+const LAST_SLOT: u8 = 9;
+
+fn clamp_slot(slot: u8) -> u8 {
+    slot.min(LAST_SLOT)
+}
+
+fn next_slot(slot: u8) -> u8 {
+    if slot >= LAST_SLOT { 0 } else { slot + 1 }
+}
+
+fn prev_slot(slot: u8) -> u8 {
+    if slot == 0 {
+        LAST_SLOT
+    } else {
+        slot.min(LAST_SLOT) - 1
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn slots_wrap_and_clamp() {
+        assert_eq!(next_slot(9), 0);
+        assert_eq!(next_slot(3), 4);
+        assert_eq!(prev_slot(0), 9);
+        assert_eq!(prev_slot(5), 4);
+        assert_eq!(clamp_slot(200), 9);
+        assert_eq!(clamp_slot(4), 4);
+    }
+
+    #[test]
+    fn stop_runs_before_load_and_empties_slot() {
+        use std::cell::Cell;
+        let step = Cell::new(0);
+        let mut slot = Some(7);
+        let out = stop_then(
+            &mut slot,
+            |v| {
+                assert_eq!((v, step.get()), (7, 0));
+                step.set(1);
+            },
+            || {
+                assert_eq!(step.get(), 1);
+                step.set(2);
+                1
+            },
+        );
+        assert_eq!((out, step.get()), (1, 2));
+        assert!(slot.is_none());
+        let mut empty: Option<i32> = None;
+        assert_eq!(stop_then(&mut empty, |_| panic!("no stop"), || 2), 2);
+    }
 }

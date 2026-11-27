@@ -1,3 +1,4 @@
-//! Persistent storage helpers (paths now; save states, battery and replays later).
+//! Persistent storage helpers: folder paths and crash-safe file writes.
 
+pub mod atomic;
 pub mod paths;

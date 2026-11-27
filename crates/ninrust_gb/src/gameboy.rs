@@ -160,6 +160,11 @@ impl System for GameBoy {
         self.bus.cartridge_mut().load_battery_ram(data)
     }
 
+    fn take_battery_dirty(&mut self) -> bool {
+        let cartridge = self.bus.cartridge_mut();
+        cartridge.take_ram_dirty() && cartridge.has_battery()
+    }
+
     fn drain_serial(&mut self, out: &mut Vec<u8>) {
         self.bus.drain_serial(out);
     }
