@@ -9,7 +9,7 @@ use super::bus::{FetchKind, PpuBus};
 
 impl Ppu {
     /// Sprite height from PPUCTRL bit 5.
-    fn sprite_height(&self) -> u16 {
+    pub(super) fn sprite_height(&self) -> u16 {
         if self.ctrl & 0x20 != 0 { 16 } else { 8 }
     }
 

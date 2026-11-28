@@ -128,6 +128,30 @@ mod tests {
         c.input.gameboy.a = " ".to_string();
         assert_eq!(c.sanitize().len(), 1);
         assert_eq!(c.input.gameboy.a, "X");
+        c.input.gameboy.l = String::new();
+        c.input.gameboy.r = " ".to_string();
+        assert_eq!(c.sanitize().len(), 2);
+        assert_eq!(
+            (c.input.gameboy.l.as_str(), c.input.gameboy.r.as_str()),
+            ("A", "S")
+        );
+    }
+
+    #[test]
+    fn old_config_without_shoulder_keys_loads_defaults() {
+        let path = dir("old-keys").join("config.toml");
+        std::fs::write(
+            &path,
+            "[input.gameboy]
+a = \"Q\"
+",
+        )
+        .unwrap();
+        let loaded = load_or_create(&path).unwrap();
+        assert!(loaded.warnings.is_empty());
+        assert_eq!(loaded.config.input.gameboy.a, "Q");
+        assert_eq!(loaded.config.input.gameboy.l, "A");
+        assert_eq!(loaded.config.input.gameboy.r, "S");
     }
 
     #[test]
@@ -173,6 +197,8 @@ mod tests {
         c.audio.muted = true;
         c.paths.saves_dir = "C:\\Saves".to_string();
         c.input.gameboy.start = "Space".to_string();
+        c.input.gameboy.l = "Q".to_string();
+        c.input.gameboy.r = "W".to_string();
         save_config(&path, &c).unwrap();
         let loaded = load_or_create(&path).unwrap();
         assert!(loaded.warnings.is_empty());

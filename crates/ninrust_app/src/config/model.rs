@@ -105,6 +105,10 @@ pub struct GameBoyKeys {
     pub select: String,
     /// Start button.
     pub start: String,
+    /// Left shoulder button (Game Boy Advance only).
+    pub l: String,
+    /// Right shoulder button (Game Boy Advance only).
+    pub r: String,
 }
 
 impl Default for GameBoyKeys {
@@ -119,6 +123,8 @@ impl Default for GameBoyKeys {
             b: s("Z"),
             select: s("Backspace"),
             start: s("Enter"),
+            l: s("A"),
+            r: s("S"),
         }
     }
 }
@@ -188,6 +194,8 @@ impl Config {
             ("b", &mut k.b, &d.b),
             ("select", &mut k.select, &d.select),
             ("start", &mut k.start, &d.start),
+            ("l", &mut k.l, &d.l),
+            ("r", &mut k.r, &d.r),
         ];
         for (name, value, default) in keys {
             if value.trim().is_empty() {

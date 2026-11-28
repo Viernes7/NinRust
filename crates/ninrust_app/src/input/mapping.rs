@@ -16,7 +16,7 @@ pub struct KeyBinding {
 }
 
 /// The Game Boy buttons in display order.
-pub const GAMEBOY_BUTTONS: [Button; 8] = [
+pub const GAMEBOY_BUTTONS: [Button; 10] = [
     Button::Up,
     Button::Down,
     Button::Left,
@@ -25,6 +25,8 @@ pub const GAMEBOY_BUTTONS: [Button; 8] = [
     Button::B,
     Button::Select,
     Button::Start,
+    Button::L,
+    Button::R,
 ];
 
 /// Returns the configured key name of a Game Boy button.
@@ -38,6 +40,8 @@ pub fn key_name(keys: &GameBoyKeys, button: Button) -> Option<&str> {
         Button::B => Some(&keys.b),
         Button::Select => Some(&keys.select),
         Button::Start => Some(&keys.start),
+        Button::L => Some(&keys.l),
+        Button::R => Some(&keys.r),
         _ => None,
     }
 }
@@ -53,6 +57,8 @@ pub fn set_key_name(keys: &mut GameBoyKeys, button: Button, name: &str) {
         Button::B => &mut keys.b,
         Button::Select => &mut keys.select,
         Button::Start => &mut keys.start,
+        Button::L => &mut keys.l,
+        Button::R => &mut keys.r,
         _ => return,
     };
     *slot = name.to_string();
@@ -107,7 +113,7 @@ mod tests {
     fn defaults_parse_without_warnings() {
         let (bindings, warnings) = gameboy_bindings(&default_gameboy_keys());
         assert!(warnings.is_empty(), "{warnings:?}");
-        assert_eq!(bindings.len(), 8);
+        assert_eq!(bindings.len(), 10);
         let a = bindings.iter().find(|b| b.button == Button::A);
         assert_eq!(a.map(|b| b.key), Some(Key::X));
         let start = bindings.iter().find(|b| b.button == Button::Start);
@@ -141,6 +147,19 @@ mod tests {
         keys.b = keys.a.clone();
         let dup = duplicate_buttons(&keys);
         assert_eq!(dup, vec![Button::A, Button::B]);
+    }
+
+    #[test]
+    fn shoulder_buttons_are_bound_and_checked() {
+        let (bindings, _) = gameboy_bindings(&default_gameboy_keys());
+        let key_of = |b: Button| bindings.iter().find(|x| x.button == b).map(|x| x.key);
+        assert_eq!(key_of(Button::L), Some(Key::A));
+        assert_eq!(key_of(Button::R), Some(Key::S));
+        let mut keys = default_gameboy_keys();
+        keys.r = keys.l.clone();
+        assert_eq!(duplicate_buttons(&keys), vec![Button::L, Button::R]);
+        set_key_name(&mut keys, Button::R, "D");
+        assert_eq!(key_name(&keys, Button::R), Some("D"));
     }
 
     #[test]

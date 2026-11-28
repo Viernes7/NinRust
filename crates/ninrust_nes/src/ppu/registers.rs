@@ -51,8 +51,8 @@ impl Ppu {
     }
 
     fn read_oam_data(&self) -> u8 {
-        if self.is_rendering_now() && self.scanline < 240 && (1..=64).contains(&self.dot) {
-            return 0xFF;
+        if self.is_rendering_now() && self.scanline < 240 {
+            return self.oam_data_bus();
         }
         let value = self.oam[usize::from(self.oam_addr)];
         if self.oam_addr & 3 == 2 {

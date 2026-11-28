@@ -26,6 +26,8 @@ a      = "X"
 b      = "Z"
 select = "Backspace"
 start  = "Enter"
+l      = "A"      # Left shoulder button (Game Boy Advance only)
+r      = "S"      # Right shoulder button (Game Boy Advance only)
 
 # Per-game NES region override, keyed by the ROM's CRC-32 (8 hex digits).
 # Values: "ntsc" or "pal". Games not listed use automatic detection (header,

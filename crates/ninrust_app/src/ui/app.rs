@@ -19,6 +19,7 @@ use crate::emu::{EmuCommand, EmuEvent};
 use crate::input::gamepad::Gamepads;
 use crate::input::keyboard::keyboard_state;
 use crate::input::mapping::{KeyBinding, gameboy_bindings};
+use crate::input::opposing::OpposingFilter;
 use crate::texts;
 
 /// Main application state; owns everything the UI needs.
@@ -29,6 +30,7 @@ pub struct NinRustApp {
     bindings: Vec<KeyBinding>,
     gamepads: Gamepads,
     last_input: InputState,
+    opposing: OpposingFilter,
     key_setup: KeySetup,
     show_about: bool,
     paused: bool,
@@ -58,6 +60,7 @@ impl NinRustApp {
             bindings,
             gamepads,
             last_input: InputState::new(),
+            opposing: OpposingFilter::new(),
             key_setup: KeySetup::new(),
             show_about: false,
             paused: false,
@@ -78,6 +81,7 @@ impl NinRustApp {
             self.replay = ReplayFlags::default();
             self.focus_paused = false;
             self.last_input = InputState::new();
+            self.opposing.reset();
             let name = self.session.rom_name.clone().unwrap_or_default();
             self.messages.info(texts::rom_loaded(&name));
             let title = region_ui::window_title(&name, self.session.region());
@@ -199,6 +203,7 @@ impl NinRustApp {
                 state.press(0, button);
             }
         }
+        let state = self.opposing.apply(state);
         if state != self.last_input {
             self.last_input = state;
             self.session.send(EmuCommand::SetInput(state));

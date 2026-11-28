@@ -1,0 +1,12 @@
+[package]
+name                   = "ninrust_gba"
+version.workspace      = true
+edition.workspace      = true
+rust-version.workspace = true
+license.workspace      = true
+description            = "Game Boy Advance emulation core for NinRust"
+
+[dependencies]
+ninrust_core = { path = "../ninrust_core" }
+
+[dev-dependencies]

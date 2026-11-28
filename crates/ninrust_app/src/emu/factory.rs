@@ -2,6 +2,7 @@
 
 use ninrust_core::{System, SystemKind, TestPatternSystem};
 use ninrust_gb::GameBoy;
+use ninrust_gba::Gba;
 use ninrust_nes::{Nes, Region};
 
 use crate::config::RegionChoice;
@@ -46,9 +47,10 @@ pub fn create_system_with(rom: &LoadedRom, choice: RegionChoice) -> AppResult<Bo
             let region = region_info(rom, choice).map_or(Region::Ntsc, |i| i.active);
             Ok(Box::new(Nes::with_region(&rom.rom, region)?))
         }
-        SystemKind::GameBoyAdvance | SystemKind::MegaDrive | SystemKind::Snes => Err(
-            AppError::CoreUnavailable(rom.rom.kind().display_name().to_string()),
-        ),
+        SystemKind::GameBoyAdvance => Ok(Box::new(Gba::new(&rom.rom)?)),
+        SystemKind::MegaDrive | SystemKind::Snes => Err(AppError::CoreUnavailable(
+            rom.rom.kind().display_name().to_string(),
+        )),
     }
 }
 
@@ -107,11 +109,21 @@ mod tests {
     }
 
     #[test]
-    fn gba_rom_has_no_core_yet() {
+    fn gba_rom_creates_a_core() {
         let bytes = crate::rom::header_gba::tests::synthetic();
         let rom = load_rom_from_bytes("test.gba", bytes).expect("synthetic rom loads");
+        let system = create_system(&rom).expect("gba core");
+        let info = system.info();
+        assert_eq!(info.kind, SystemKind::GameBoyAdvance);
+        assert_eq!((info.width, info.height), (240, 160));
+    }
+
+    #[test]
+    fn mega_drive_still_reports_core_unavailable() {
+        let bytes = crate::rom::header_md::tests::synthetic();
+        let rom = load_rom_from_bytes("test.md", bytes).expect("synthetic rom loads");
         match create_system(&rom) {
-            Err(AppError::CoreUnavailable(name)) => assert_eq!(name, "Game Boy Advance"),
+            Err(AppError::CoreUnavailable(name)) => assert_eq!(name, "Mega Drive / Genesis"),
             other => panic!("unexpected result: {:?}", other.map(|_| ())),
         }
     }

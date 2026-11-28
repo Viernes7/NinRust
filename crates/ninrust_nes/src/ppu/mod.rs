@@ -9,6 +9,7 @@
 pub mod bus;
 
 mod background;
+mod oam_bus;
 mod palette;
 mod registers;
 mod render;
@@ -20,6 +21,8 @@ mod state;
 mod test_bus;
 #[cfg(test)]
 mod tests_fetch;
+#[cfg(test)]
+mod tests_oam_bus;
 #[cfg(test)]
 mod tests_pal;
 #[cfg(test)]
