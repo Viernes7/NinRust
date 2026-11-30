@@ -21,6 +21,7 @@ gilrs = "0.11.2"
 ninrust_core = { path = "../ninrust_core" }
 ninrust_gb = { path = "../ninrust_gb" }
 ninrust_gba = { path = "../ninrust_gba" }
+ninrust_md = { path = "../ninrust_md" }
 ninrust_nes = { path = "../ninrust_nes" }
 rfd = "0.17.2"
 ringbuf = "0.6.0"

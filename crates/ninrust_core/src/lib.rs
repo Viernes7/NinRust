@@ -18,7 +18,7 @@ pub mod video;
 pub use audio::{AUDIO_CHANNELS, sample_to_f32};
 pub use crc32::{Crc32Hasher, crc32};
 pub use error::{CoreError, CoreResult};
-pub use input::{Button, InputState, MAX_PLAYERS};
+pub use input::{Button, InputState, MAX_PLAYERS, PointerState};
 pub use region::Region;
 pub use replay::{MAX_REPLAY_FRAMES, REPLAY_MAGIC, REPLAY_VERSION, Replay};
 pub use rom_info::{MAX_ROM_SIZE, RomImage};

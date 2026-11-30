@@ -16,7 +16,7 @@ pub struct KeyBinding {
 }
 
 /// The Game Boy buttons in display order.
-pub const GAMEBOY_BUTTONS: [Button; 10] = [
+pub const GAMEBOY_BUTTONS: [Button; 12] = [
     Button::Up,
     Button::Down,
     Button::Left,
@@ -27,6 +27,8 @@ pub const GAMEBOY_BUTTONS: [Button; 10] = [
     Button::Start,
     Button::L,
     Button::R,
+    Button::C,
+    Button::Z,
 ];
 
 /// Returns the configured key name of a Game Boy button.
@@ -42,6 +44,8 @@ pub fn key_name(keys: &GameBoyKeys, button: Button) -> Option<&str> {
         Button::Start => Some(&keys.start),
         Button::L => Some(&keys.l),
         Button::R => Some(&keys.r),
+        Button::C => Some(&keys.c),
+        Button::Z => Some(&keys.z),
         _ => None,
     }
 }
@@ -59,6 +63,8 @@ pub fn set_key_name(keys: &mut GameBoyKeys, button: Button, name: &str) {
         Button::Start => &mut keys.start,
         Button::L => &mut keys.l,
         Button::R => &mut keys.r,
+        Button::C => &mut keys.c,
+        Button::Z => &mut keys.z,
         _ => return,
     };
     *slot = name.to_string();
@@ -113,7 +119,10 @@ mod tests {
     fn defaults_parse_without_warnings() {
         let (bindings, warnings) = gameboy_bindings(&default_gameboy_keys());
         assert!(warnings.is_empty(), "{warnings:?}");
-        assert_eq!(bindings.len(), 10);
+        assert_eq!(bindings.len(), 12);
+        let key_of = |b: Button| bindings.iter().find(|x| x.button == b).map(|x| x.key);
+        assert_eq!(key_of(Button::C), Some(Key::C));
+        assert_eq!(key_of(Button::Z), Some(Key::D));
         let a = bindings.iter().find(|b| b.button == Button::A);
         assert_eq!(a.map(|b| b.key), Some(Key::X));
         let start = bindings.iter().find(|b| b.button == Button::Start);
@@ -137,7 +146,9 @@ mod tests {
         set_key_name(&mut keys, Button::B, "Q");
         assert_eq!(key_name(&keys, Button::B), Some("Q"));
         set_key_name(&mut keys, Button::C, "W");
-        assert_eq!(key_name(&keys, Button::C), None);
+        assert_eq!(key_name(&keys, Button::C), Some("W"));
+        set_key_name(&mut keys, Button::X, "W");
+        assert_eq!(key_name(&keys, Button::X), None);
     }
 
     #[test]

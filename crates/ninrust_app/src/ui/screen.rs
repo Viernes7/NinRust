@@ -2,6 +2,7 @@
 
 use eframe::egui::{self, Color32, ColorImage, Rect, TextureHandle, TextureOptions, Vec2};
 
+use super::pointer;
 use crate::emu::EmuHandle;
 
 /// Default frame size used before any frame is known (Game Boy).
@@ -23,6 +24,7 @@ pub struct Screen {
     texture: Option<TextureHandle>,
     last_number: Option<u64>,
     last_smooth: bool,
+    image_rect: Option<Rect>,
 }
 
 impl Screen {
@@ -74,11 +76,19 @@ impl Screen {
         self.last_smooth = smooth;
     }
 
-    /// Draws the frame centered on a black background.
-    pub fn show(&self, ui: &mut egui::Ui) {
+    /// Rectangle where the image was drawn last time, if any.
+    pub fn image_rect(&self) -> Option<Rect> {
+        self.image_rect
+    }
+
+    /// Draws the frame centered on a black background. With `gun` set, the
+    /// image captures mouse clicks, hides the system cursor and shows a
+    /// crosshair.
+    pub fn show(&mut self, ui: &mut egui::Ui, gun: bool) {
         let area = ui.available_rect_before_wrap();
         ui.painter().rect_filled(area, 0.0, Color32::BLACK);
         let Some(texture) = &self.texture else {
+            self.image_rect = None;
             return;
         };
         let frame = texture.size_vec2();
@@ -86,6 +96,14 @@ impl Screen {
         let rect = Rect::from_center_size(area.center(), size);
         let uv = Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
         ui.painter().image(texture.id(), rect, uv, Color32::WHITE);
+        self.image_rect = Some(rect);
+        if gun {
+            // Sensing clicks keeps them from reaching any other widget.
+            let response = ui.interact(rect, ui.id().with("gun"), egui::Sense::click_and_drag());
+            if let (true, Some(pos)) = (response.hovered(), response.hover_pos()) {
+                pointer::draw_crosshair(ui.ctx(), ui.painter(), pos);
+            }
+        }
     }
 }
 

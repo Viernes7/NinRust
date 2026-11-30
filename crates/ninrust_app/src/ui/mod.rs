@@ -6,12 +6,16 @@ pub mod fullscreen;
 pub mod key_setup;
 pub mod menu_bar;
 pub mod messages;
+pub mod pointer;
 pub mod region_ui;
 pub mod replay_ui;
 pub mod screen;
 pub mod session;
 pub mod shortcuts;
 pub mod theme;
+
+#[cfg(test)]
+mod tests_pointer;
 
 use std::path::PathBuf;
 

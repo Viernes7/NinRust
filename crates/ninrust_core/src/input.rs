@@ -85,10 +85,29 @@ impl Button {
     }
 }
 
-/// Pressed buttons of every player for one frame.
+/// Pointer (light gun) state for one frame.
+///
+/// Coordinates are pixels of the core's output image. The default value is
+/// "off screen, no buttons".
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct PointerState {
+    /// Horizontal position in image pixels.
+    pub x: u16,
+    /// Vertical position in image pixels.
+    pub y: u16,
+    /// Whether the pointer is inside the image.
+    pub on_screen: bool,
+    /// Whether the trigger is held.
+    pub trigger: bool,
+    /// Whether the gun's start button is held.
+    pub start: bool,
+}
+
+/// Pressed buttons of every player for one frame, plus the pointer.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct InputState {
     players: [u16; MAX_PLAYERS],
+    pointer: PointerState,
 }
 
 impl InputState {
@@ -135,9 +154,20 @@ impl InputState {
         }
     }
 
-    /// Releases every button of every player.
+    /// Returns the pointer state.
+    pub fn pointer(&self) -> PointerState {
+        self.pointer
+    }
+
+    /// Replaces the pointer state.
+    pub fn set_pointer(&mut self, pointer: PointerState) {
+        self.pointer = pointer;
+    }
+
+    /// Releases every button of every player and resets the pointer.
     pub fn clear(&mut self) {
         self.players = [0; MAX_PLAYERS];
+        self.pointer = PointerState::default();
     }
 }
 
@@ -159,6 +189,25 @@ mod tests {
         assert!(s.is_pressed(2, Button::B));
         s.set_mask(3, 0x7FFF);
         assert_eq!(s.mask(3), 0x7FFF);
+        s.clear();
+        assert_eq!(s, InputState::new());
+    }
+
+    #[test]
+    fn pointer_default_set_and_clear() {
+        let mut s = InputState::new();
+        assert_eq!(s.pointer(), PointerState::default());
+        assert!(!s.pointer().on_screen);
+        let p = PointerState {
+            x: 10,
+            y: 20,
+            on_screen: true,
+            trigger: true,
+            start: true,
+        };
+        s.set_pointer(p);
+        assert_eq!(s.pointer(), p);
+        assert_ne!(s, InputState::new());
         s.clear();
         assert_eq!(s, InputState::new());
     }

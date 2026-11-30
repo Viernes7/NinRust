@@ -152,6 +152,8 @@ a = \"Q\"
         assert_eq!(loaded.config.input.gameboy.a, "Q");
         assert_eq!(loaded.config.input.gameboy.l, "A");
         assert_eq!(loaded.config.input.gameboy.r, "S");
+        assert_eq!(loaded.config.input.gameboy.c, "C");
+        assert_eq!(loaded.config.input.gameboy.z, "D");
     }
 
     #[test]

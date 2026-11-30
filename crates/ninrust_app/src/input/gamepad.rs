@@ -1,7 +1,9 @@
 //! Gamepad polling (gilrs).
 //!
 //! Layout: D-pad and left stick move; South = A, East = B; Select, Start;
-//! left/right shoulder = L/R. Only the first connected pad drives player 0.
+//! left/right shoulder = L/R;
+//! West = C and North = Z (Mega Drive; the pad's South/East already map to
+//! Mega Drive B/A through the core). Only the first connected pad drives player 0.
 
 use gilrs::{Axis, Button as Pad, Gilrs};
 use ninrust_core::{Button, InputState};
@@ -60,6 +62,8 @@ impl Gamepads {
             (Button::Start, pad.is_pressed(Pad::Start)),
             (Button::L, pad.is_pressed(Pad::LeftTrigger)),
             (Button::R, pad.is_pressed(Pad::RightTrigger)),
+            (Button::C, pad.is_pressed(Pad::West)),
+            (Button::Z, pad.is_pressed(Pad::North)),
         ];
         for (button, down) in pairs {
             state.set(0, button, down);

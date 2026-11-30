@@ -8,6 +8,7 @@ use ninrust_core::InputState;
 use super::key_setup::KeySetup;
 use super::menu_bar::{self, MenuCommand};
 use super::messages::Messages;
+use super::pointer;
 use super::region_ui;
 use super::replay_ui::{self, ReplayFlags};
 use super::screen::Screen;
@@ -37,6 +38,7 @@ pub struct NinRustApp {
     focus_paused: bool,
     focused: bool,
     replay: ReplayFlags,
+    mega_drive: bool,
 }
 
 impl NinRustApp {
@@ -67,6 +69,7 @@ impl NinRustApp {
             focus_paused: false,
             focused: true,
             replay: ReplayFlags::default(),
+            mega_drive: false,
         };
         if let Some(path) = rom {
             app.open_rom(&cc.egui_ctx, &path);
@@ -77,6 +80,7 @@ impl NinRustApp {
     fn open_rom(&mut self, ctx: &egui::Context, path: &Path) {
         if self.session.open_rom(path, &mut self.messages) {
             self.screen.invalidate();
+            self.mega_drive = is_mega_drive(path);
             self.paused = false;
             self.replay = ReplayFlags::default();
             self.focus_paused = false;
@@ -203,6 +207,13 @@ impl NinRustApp {
                 state.press(0, button);
             }
         }
+        let frame = self.screen.frame_size();
+        state.set_pointer(pointer::pointer_state(
+            self.mega_drive,
+            pointer::sample(ctx),
+            self.screen.image_rect(),
+            frame,
+        ));
         let state = self.opposing.apply(state);
         if state != self.last_input {
             self.last_input = state;
@@ -274,7 +285,7 @@ impl NinRustApp {
         }
         let frame = egui::Frame::NONE.fill(Color32::BLACK);
         egui::CentralPanel::default().frame(frame).show(ctx, |ui| {
-            self.screen.show(ui);
+            self.screen.show(ui, self.mega_drive);
         });
         if self
             .key_setup
@@ -290,6 +301,12 @@ impl NinRustApp {
             self.show_about = menu_bar::about_window(ctx);
         }
     }
+}
+
+/// Whether the ROM at `path` is a Mega Drive game (the mouse then acts as a light gun).
+fn is_mega_drive(path: &Path) -> bool {
+    crate::rom::load_rom(path)
+        .is_ok_and(|loaded| loaded.rom.kind() == ninrust_core::SystemKind::MegaDrive)
 }
 
 impl eframe::App for NinRustApp {

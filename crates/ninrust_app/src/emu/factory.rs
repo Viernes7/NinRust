@@ -3,6 +3,7 @@
 use ninrust_core::{System, SystemKind, TestPatternSystem};
 use ninrust_gb::GameBoy;
 use ninrust_gba::Gba;
+use ninrust_md::MegaDrive;
 use ninrust_nes::{Nes, Region};
 
 use crate::config::RegionChoice;
@@ -48,7 +49,8 @@ pub fn create_system_with(rom: &LoadedRom, choice: RegionChoice) -> AppResult<Bo
             Ok(Box::new(Nes::with_region(&rom.rom, region)?))
         }
         SystemKind::GameBoyAdvance => Ok(Box::new(Gba::new(&rom.rom)?)),
-        SystemKind::MegaDrive | SystemKind::Snes => Err(AppError::CoreUnavailable(
+        SystemKind::MegaDrive => Ok(Box::new(MegaDrive::new(&rom.rom)?)),
+        SystemKind::Snes => Err(AppError::CoreUnavailable(
             rom.rom.kind().display_name().to_string(),
         )),
     }
@@ -119,13 +121,36 @@ mod tests {
     }
 
     #[test]
-    fn mega_drive_still_reports_core_unavailable() {
+    fn mega_drive_rom_creates_a_core() {
         let bytes = crate::rom::header_md::tests::synthetic();
         let rom = load_rom_from_bytes("test.md", bytes).expect("synthetic rom loads");
-        match create_system(&rom) {
-            Err(AppError::CoreUnavailable(name)) => assert_eq!(name, "Mega Drive / Genesis"),
-            other => panic!("unexpected result: {:?}", other.map(|_| ())),
+        let system = create_system(&rom).expect("mega drive core");
+        let info = system.info();
+        assert_eq!(info.kind, SystemKind::MegaDrive);
+        assert_eq!((info.width, info.height), (320, 224));
+    }
+
+    /// Detects and builds a core for every user-supplied `.gen` ROM.
+    #[test]
+    #[ignore = "needs the user's ROM folder"]
+    fn user_mega_drive_roms_are_detected() {
+        let dir = std::path::Path::new(
+            r"C:\Users\Usuario\Desktop\juegos\Flash Games\Emulador\nens\emulator-master\bin\sega (genesis.gen)",
+        );
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return;
+        };
+        let mut count = 0;
+        for path in entries.flatten().map(|e| e.path()) {
+            if path.extension().is_none_or(|e| e != "gen") {
+                continue;
+            }
+            let rom = crate::rom::load_rom(&path).expect("rom loads");
+            assert_eq!(rom.rom.kind(), SystemKind::MegaDrive, "{path:?}");
+            assert!(create_system(&rom).is_ok(), "{path:?}");
+            count += 1;
         }
+        println!("detected {count} Mega Drive ROMs");
     }
 
     #[test]

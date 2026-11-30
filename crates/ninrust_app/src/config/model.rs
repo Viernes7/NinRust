@@ -109,6 +109,20 @@ pub struct GameBoyKeys {
     pub l: String,
     /// Right shoulder button (Game Boy Advance only).
     pub r: String,
+    /// Button C (Mega Drive only).
+    #[serde(default = "default_c")]
+    pub c: String,
+    /// Button Z (Mega Drive only).
+    #[serde(default = "default_z")]
+    pub z: String,
+}
+
+fn default_c() -> String {
+    "C".to_string()
+}
+
+fn default_z() -> String {
+    "D".to_string()
 }
 
 impl Default for GameBoyKeys {
@@ -125,6 +139,8 @@ impl Default for GameBoyKeys {
             start: s("Enter"),
             l: s("A"),
             r: s("S"),
+            c: default_c(),
+            z: default_z(),
         }
     }
 }
@@ -196,6 +212,8 @@ impl Config {
             ("start", &mut k.start, &d.start),
             ("l", &mut k.l, &d.l),
             ("r", &mut k.r, &d.r),
+            ("c", &mut k.c, &d.c),
+            ("z", &mut k.z, &d.z),
         ];
         for (name, value, default) in keys {
             if value.trim().is_empty() {
