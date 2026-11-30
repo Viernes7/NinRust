@@ -207,3 +207,38 @@ fn state_roundtrip() {
     o.save_state(&mut w2);
     assert_eq!(bytes, w2.into_bytes());
 }
+
+#[test]
+fn busack_bit_for_all_busreq_reset_combinations() {
+    let mut b = make_bus(false);
+    // BUSREQ clear, RESET held (power-on state): not granted, bit 0 = 1.
+    assert!(!b.z80_busreq() && b.z80_reset_held());
+    assert_eq!(b.read8(0xA1_1100), 1);
+    assert_eq!(b.read16(0xA1_1100), 0x0100);
+    // BUSREQ set, RESET held: the held Z80 never acknowledges, bit 0 = 1.
+    b.write16(0xA1_1100, 0x100);
+    assert_eq!(b.read8(0xA1_1100), 1);
+    assert_eq!(b.read16(0xA1_1100), 0x0100);
+    // BUSREQ set, RESET released: granted, bit 0 = 0.
+    b.write16(0xA1_1200, 0x100);
+    assert_eq!(b.read8(0xA1_1100), 0);
+    assert_eq!(b.read16(0xA1_1100), 0);
+    // BUSREQ clear, RESET released: Z80 running, bit 0 = 1.
+    b.write16(0xA1_1100, 0);
+    assert_eq!(b.read8(0xA1_1100), 1);
+    assert_eq!(b.read16(0xA1_1100), 0x0100);
+}
+
+#[test]
+fn z80_ram_accessible_while_reset_held() {
+    let mut b = make_bus(false);
+    assert!(b.z80_reset_held() && !b.z80_busreq());
+    b.write8(0xA0_0040, 0x5A);
+    b.write16(0xA0_0042, 0x1234);
+    assert_eq!(b.z80_ram[0x40], 0x5A);
+    assert_eq!(b.z80_ram[0x42], 0x12);
+    assert_eq!(b.read8(0xA0_0040), 0x5A);
+    assert_eq!(b.read16(0xA0_0042), 0x1212);
+    // The bit-0 poll still reports "not granted" while the window is usable.
+    assert_eq!(b.read8(0xA1_1100), 1);
+}

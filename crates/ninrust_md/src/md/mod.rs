@@ -1,10 +1,17 @@
 //! The Mega Drive `System`: 68000, Z80 and bus glued to the frontend contract.
 
+mod compat;
 mod region;
 mod sched;
 mod system;
 #[cfg(test)]
+mod tests_compat;
+#[cfg(test)]
+mod tests_eeprom;
+#[cfg(test)]
 mod tests_gun;
+#[cfg(test)]
+mod tests_mapper;
 #[cfg(test)]
 mod tests_md;
 
@@ -21,7 +28,7 @@ use crate::z80::Z80;
 /// Output audio sample rate in Hz.
 pub const SAMPLE_RATE: u32 = 48_000;
 /// Save-state payload version.
-pub const STATE_VERSION: u16 = 2;
+pub const STATE_VERSION: u16 = 3;
 /// MCLK cycles in one scanline.
 pub const LINE_MCLK: u32 = 3420;
 
@@ -72,6 +79,7 @@ impl MegaDrive {
         let region = forced.unwrap_or_else(|| MdRegion::detect(&cart.region_codes()));
         let mut bus = Self::make_bus(cart, region);
         let mut m68k = M68k::new();
+        m68k.set_line_ops_as_branch(compat::needs_line_branch(rom.data()));
         m68k.reset(&mut bus);
         Ok(Self {
             m68k,

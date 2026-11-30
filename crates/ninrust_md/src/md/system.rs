@@ -73,6 +73,7 @@ impl System for MegaDrive {
                 bus.cart.load_battery_ram(&ram);
             }
             let mut m68k = M68k::new();
+            m68k.set_line_ops_as_branch(self.m68k.line_ops_as_branch());
             m68k.reset(&mut bus);
             self.m68k = m68k;
             self.z80 = Z80::new();
@@ -113,6 +114,8 @@ impl System for MegaDrive {
         self.bus.io.save_gun_state(&mut w);
         self.bus.vdp.save_gun_state(&mut w);
         self.bus.save_pointer(&mut w);
+        self.bus.cart.save_mapper_state(&mut w);
+        self.bus.cart.save_eeprom_state(&mut w);
         encode_state(
             STATE_VERSION,
             SystemKind::MegaDrive,
@@ -123,7 +126,7 @@ impl System for MegaDrive {
 
     fn load_state(&mut self, data: &[u8]) -> CoreResult<()> {
         let (header, payload) = decode_state(data, SystemKind::MegaDrive, self.rom_crc32())?;
-        if header.version != STATE_VERSION && header.version != 1 {
+        if !(1..=STATE_VERSION).contains(&header.version) {
             return Err(CoreError::StateMismatch(
                 "Unsupported save state version.".to_string(),
             ));
@@ -136,6 +139,7 @@ impl System for MegaDrive {
         }
         let mut bus = self.fresh_bus()?;
         let mut m68k = M68k::new();
+        m68k.set_line_ops_as_branch(self.m68k.line_ops_as_branch());
         let mut z80 = Z80::new();
         m68k.load_state(&mut r)?;
         z80.load_state(&mut r)?;
@@ -145,6 +149,10 @@ impl System for MegaDrive {
             bus.io.load_gun_state(&mut r)?;
             bus.vdp.load_gun_state(&mut r)?;
             bus.load_pointer(&mut r)?;
+        }
+        if header.version >= 3 {
+            bus.cart.load_mapper_state(&mut r)?;
+            bus.cart.load_eeprom_state(&mut r)?;
         }
         self.m68k = m68k;
         self.z80 = z80;

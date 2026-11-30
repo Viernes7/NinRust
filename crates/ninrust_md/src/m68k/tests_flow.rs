@@ -118,3 +118,25 @@ fn stop_waits_for_interrupt() {
     assert!(!cpu.is_stopped());
     assert_eq!(cpu.pc(), 0x5000);
 }
+
+#[test]
+fn line_ops_as_branch_mode() {
+    // Default: A6F6 is a Line-A exception (vector 10 at 0x28 -> 0x4000).
+    let (mut cpu, mut bus) = setup(&[0xA6F6]);
+    cpu.step(&mut bus);
+    assert_eq!(cpu.pc(), 0x4000);
+    // Compatibility mode: A6F6 is BNE.S -10 (taken with Z clear) and F6F6 likewise.
+    for op in [0xA6F6u16, 0xF6F6] {
+        let (mut cpu, mut bus) = setup(&[0x4E71, 0x4E71, 0x4E71, 0x4E71, 0x4E71, op]);
+        cpu.set_line_ops_as_branch(true);
+        cpu.set_pc(0x100A);
+        assert_eq!(cpu.step(&mut bus), 10);
+        assert_eq!(cpu.pc(), 0x1002);
+        // With Z set the branch falls through like BNE.
+        let (mut cpu, mut bus) = setup(&[op]);
+        cpu.set_line_ops_as_branch(true);
+        cpu.set_sr(0x2004);
+        assert_eq!(cpu.step(&mut bus), 8);
+        assert_eq!(cpu.pc(), 0x1002);
+    }
+}

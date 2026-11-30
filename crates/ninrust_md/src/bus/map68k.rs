@@ -4,8 +4,26 @@ use super::Bus;
 use crate::m68k::bus::M68kBus;
 
 impl Bus {
-    fn z80_granted(&self) -> bool {
+    /// True when the 68000 may access the Z80 address window ($A00000-$A0FFFF).
+    ///
+    /// The window is usable while the Z80 owns neither bus nor needs it: either the
+    /// bus was requested, or the Z80 is held in reset (games upload the Z80 program
+    /// while it is held in reset, so access must keep working in that state).
+    fn z80_window_open(&self) -> bool {
         self.busreq || self.reset_held
+    }
+
+    /// Value of the BUSACK bit as read at $A11100 (bit 0): 0 means "bus granted".
+    ///
+    /// Hardware behaviour (Genesis Plus GX `ctrl_io_read_byte` / `zstate`, and the
+    /// Plutiedev Z80 notes): the Z80 only acknowledges a bus request while it is out
+    /// of reset, so bit 0 reads 0 only when BUSREQ is set AND RESET is released; in
+    /// every other combination (running, or held in reset) it reads 1. Games that
+    /// release the bus while the Z80 is in reset poll for bit 0 = 1 (Out Runners at
+    /// $52E), which would hang if reset also reported "granted". The other bits of
+    /// the register come from open bus and read as 0 here (decision R13).
+    fn busack_bit(&self) -> u8 {
+        u8::from(!(self.busreq && !self.reset_held))
     }
 
     /// Z80 address space below the bank window (shared by both CPUs).
@@ -106,11 +124,11 @@ impl M68kBus for Bus {
         let a = addr & 0xFF_FFFF;
         match a {
             0x00_0000..=0x3F_FFFF => self.cart.read8(a),
-            0xA0_0000..=0xA0_FFFF if self.z80_granted() && a & 0xFFFF < 0x8000 => {
+            0xA0_0000..=0xA0_FFFF if self.z80_window_open() && a & 0xFFFF < 0x8000 => {
                 self.z80_local_read((a & 0xFFFF) as u16)
             }
             0xA1_0000..=0xA1_001F => self.io.read(a & 0x1F),
-            0xA1_1100 => u8::from(!self.z80_granted()),
+            0xA1_1100 => self.busack_bit(),
             0xC0_0000..=0xDF_FFFF => self.vdp_read8(a & 0x1F),
             0xE0_0000..=0xFF_FFFF => self.work_ram[(a & 0xFFFF) as usize],
             _ => 0,
@@ -126,7 +144,7 @@ impl M68kBus for Bus {
                 b << 8 | b
             }
             0xA1_0000..=0xA1_001F => u16::from(self.io.read(a | 1)),
-            0xA1_1100 => u16::from(!self.z80_granted()) << 8,
+            0xA1_1100 => u16::from(self.busack_bit()) << 8,
             0xC0_0000..=0xDF_FFFF => self.vdp_read16(a & 0x1F),
             0xE0_0000..=0xFF_FFFF => {
                 let i = (a & 0xFFFF) as usize;
@@ -140,8 +158,9 @@ impl M68kBus for Bus {
         let a = addr & 0xFF_FFFF;
         match a {
             0xA1_30F1 => self.cart.write_sram_control(value),
+            0xA1_30F3..=0xA1_30FF => self.cart.write_mapper_register(a, value),
             0x00_0000..=0x3F_FFFF => self.cart.write8(a, value),
-            0xA0_0000..=0xA0_FFFF if self.z80_granted() && a & 0xFFFF < 0x8000 => {
+            0xA0_0000..=0xA0_FFFF if self.z80_window_open() && a & 0xFFFF < 0x8000 => {
                 self.z80_local_write((a & 0xFFFF) as u16, value)
             }
             0xA1_0000..=0xA1_001F => self.io.write(a & 0x1F, value),
@@ -160,6 +179,7 @@ impl M68kBus for Bus {
             0xA0_0000..=0xA0_FFFF => self.write8(a, (value >> 8) as u8),
             0xA1_0000..=0xA1_001F => self.io.write(a | 1, value as u8),
             0xA1_30F0 => self.cart.write_sram_control(value as u8),
+            0xA1_30F2..=0xA1_30FE => self.cart.write_mapper_register(a | 1, value as u8),
             0xA1_1100 => self.busreq_write(value & 0x100 != 0),
             0xA1_1200 => self.reset_write(value & 0x100 != 0),
             0xC0_0000..=0xDF_FFFF => self.vdp_write16(a & 0x1F, value),

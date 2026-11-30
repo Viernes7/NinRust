@@ -3,8 +3,8 @@
 use super::header::MdHeader;
 use ninrust_core::error::{CoreError, CoreResult};
 
-/// Maximum supported ROM size (4 MiB).
-pub const MAX_ROM: usize = 0x40_0000;
+/// Maximum supported ROM size (10 MiB: SSF II and PSolar).
+pub const MAX_ROM: usize = 0xA0_0000;
 const SMD_HEADER: usize = 512;
 const SMD_BLOCK: usize = 16 * 1024;
 
@@ -28,6 +28,8 @@ pub fn normalize(data: &[u8]) -> CoreResult<Vec<u8>> {
     }
     let plain_ok = MdHeader::has_sega_marker(data);
     let smd_shape = data.len() > SMD_HEADER && (data.len() - SMD_HEADER) % SMD_BLOCK == 0;
+    // Plain with marker -> plain. Otherwise try SMD: accepted when the converted image
+    // carries the marker; a dump with neither is kept as a plain ROM (not an error).
     let rom = if !plain_ok && smd_shape {
         let converted = deinterleave(data);
         if MdHeader::has_sega_marker(&converted) {

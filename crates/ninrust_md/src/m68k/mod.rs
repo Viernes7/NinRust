@@ -72,6 +72,8 @@ pub struct M68k {
     pending: Option<Pending>,
     /// Last auto-increment/decrement: register, original value, kind (0 post, 1 pre, 2 pre long).
     side: Option<(usize, u32, u8)>,
+    /// Compatibility: Line-A/Line-F opcodes run as the `Bcc` with the same low 12 bits.
+    line_ops_as_branch: bool,
 }
 
 impl Default for M68k {
@@ -98,7 +100,19 @@ impl M68k {
             fault: None,
             pending: None,
             side: None,
+            line_ops_as_branch: false,
         }
+    }
+
+    /// Enables the DS-collection compatibility mode: opcodes `$Axxx`/`$Fxxx` execute as
+    /// `$6xxx` (Bcc/BRA/BSR) instead of raising the Line-A/Line-F exceptions.
+    pub fn set_line_ops_as_branch(&mut self, on: bool) {
+        self.line_ops_as_branch = on;
+    }
+
+    /// True when the Line-A/Line-F compatibility mode is on.
+    pub fn line_ops_as_branch(&self) -> bool {
+        self.line_ops_as_branch
     }
 
     /// Performs a reset: loads SSP and PC from vectors 0 and 1.

@@ -40,6 +40,7 @@ impl M68k {
                     self.op_shift_reg(op);
                 }
             }
+            0xA | 0xF if self.line_ops_as_branch => self.op_bcc(b, op),
             0xA => {
                 let pc = self.pc_start;
                 self.raise(10, pc, 10);

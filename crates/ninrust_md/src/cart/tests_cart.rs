@@ -94,11 +94,37 @@ fn smd_matches_binary() {
 }
 
 #[test]
+fn rom_without_sega_marker_loads() {
+    let mut rom = make_rom(0x8000, b"U", None);
+    rom[0x100..0x110].copy_from_slice(b"GENESIS         ");
+    let c = Cartridge::new(&rom).unwrap();
+    assert_eq!(c.header().console, "GENESIS");
+    assert_eq!(
+        c.read16(0x300),
+        u16::from_be_bytes([rom[0x300], rom[0x301]])
+    );
+    assert!(c.region_codes().usa);
+    // All-zero header area (garbage fields): still loads, no region declared.
+    let blank = Cartridge::new(&vec![0u8; 0x400]).unwrap();
+    assert_eq!(blank.region_codes(), Regions::default());
+}
+
+#[test]
+fn unmarked_smd_shape_stays_plain() {
+    // 512 + 16 KiB looks like SMD, but de-interleaving yields no marker: keep as plain.
+    let mut data = vec![0x11u8; 512 + 16384];
+    data[0x100..0x110].copy_from_slice(b"NOT A MARKER    ");
+    let c = Cartridge::new(&data).unwrap();
+    assert_eq!(c.read8(0), 0x11);
+    assert_eq!(c.read8(0x100), b'N');
+}
+
+#[test]
 fn invalid_roms_rejected() {
     assert!(Cartridge::new(&[]).is_err());
     assert!(Cartridge::new(&[0u8; 0x100]).is_err());
-    assert!(Cartridge::new(&vec![0u8; 0x400]).is_err());
-    let mut big = make_rom(0x40_0000, b"E", None);
+    assert!(Cartridge::new(&[0u8; 0x1FF]).is_err());
+    let mut big = make_rom(MAX_ROM, b"E", None);
     big.push(0);
     assert!(Cartridge::new(&big).is_err());
 }

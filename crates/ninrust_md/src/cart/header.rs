@@ -1,7 +1,6 @@
 //! Mega Drive ROM header (0x100-0x1FF) parsing.
 
 use ninrust_core::error::{CoreError, CoreResult};
-
 /// Set of regions a cartridge declares support for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Regions {
@@ -76,9 +75,10 @@ impl MdHeader {
                 actual: rom.len(),
             });
         }
-        if !Self::has_sega_marker(rom) {
-            return Err(CoreError::InvalidHeader("missing SEGA marker".into()));
-        }
+        // The "SEGA" marker is only checked by TMSS consoles; the model 1 hardware we
+        // emulate boots without it, so a missing marker is not an error. Fields are
+        // parsed best-effort and may hold garbage (unknown region codes fall back to
+        // the default region, see `MdRegion::detect`).
         let ram = if &rom[0x1B0..0x1B2] == b"RA" {
             Some(RamInfo {
                 kind: rom[0x1B2],
