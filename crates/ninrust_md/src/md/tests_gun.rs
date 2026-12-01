@@ -50,7 +50,7 @@ fn latches_hv_h40_at_aimed_line_and_column() {
     reg(&mut md, 12, 0x81);
     md.bus.set_pointer(ptr(160, 100, true));
     run_to_line(&mut md, 100);
-    // mclk = 160 * 8 + 24 = 1304 -> H = 1304 * 211 / 3420 = 80
+    // mclk = 160 * 8 + 24 = 1304 -> H = 1304 * 211 / 3420 = 80 (no H40 calibration)
     assert_eq!(md.bus.vdp.read_hv(3000), (100 << 8) | 80);
     assert_eq!(md.bus.io.read(0x05) & 0x40, 0);
     run_to_line(&mut md, 101);
@@ -65,8 +65,8 @@ fn latches_hv_h32() {
     reg(&mut md, 12, 0x00);
     md.bus.set_pointer(ptr(160, 50, true));
     run_to_line(&mut md, 50);
-    // mclk 1304 / 20 = 65
-    assert_eq!(md.bus.vdp.read_hv(0), (50 << 8) | 65);
+    // mclk = 160 * 8 + 24 + 440 (H32 calibration) = 1744 -> H = 1744 / 20 = 87
+    assert_eq!(md.bus.vdp.read_hv(0), (50 << 8) | 87);
 }
 
 #[test]
@@ -164,4 +164,37 @@ fn no_latch_while_the_pink_gun_is_selected() {
     run_to_line(&mut md, 101);
     run_to_line(&mut md, 100);
     assert!(md.bus.vdp.latched_hv().is_some());
+}
+
+/// Latched H counter after aiming at column `x` of line 60 (`reg12` picks H40/H32).
+fn latched_h(reg12: u16, x: u16) -> u16 {
+    let mut md = gun_md();
+    reg(&mut md, 0, 0x02);
+    reg(&mut md, 12, reg12);
+    md.bus.set_pointer(ptr(x, 60, true));
+    run_to_line(&mut md, 60);
+    md.bus.vdp.latched_hv().map_or(0xFFFF, |hv| hv & 0xFF)
+}
+
+#[test]
+fn h32_latch_follows_the_pointer_and_is_calibrated() {
+    // The first visible H32 pixel reads about 22 counts, like a real console.
+    let h0 = latched_h(0x00, 0);
+    assert!((21..=24).contains(&h0), "H at the left edge: {h0}");
+    let mut last = h0;
+    for x in (8..=296).step_by(8) {
+        let h = latched_h(0x00, x);
+        assert!(h > last, "H must grow with x ({x}: {h} <= {last})");
+        last = h;
+    }
+    // 0.4 counts per image pixel (256 pixels over 320, two pixels per count).
+    let span = latched_h(0x00, 296) - h0;
+    assert!((117..=120).contains(&span), "span {span}");
+}
+
+#[test]
+fn h40_latch_is_not_shifted() {
+    // 160 * 8 + 24 = 1304 MCLK -> 80; the left edge reads about 1.
+    assert_eq!(latched_h(0x81, 160), 80);
+    assert_eq!(latched_h(0x81, 0), 1);
 }

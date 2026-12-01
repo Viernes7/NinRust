@@ -23,6 +23,7 @@ ninrust_gb = { path = "../ninrust_gb" }
 ninrust_gba = { path = "../ninrust_gba" }
 ninrust_md = { path = "../ninrust_md" }
 ninrust_nes = { path = "../ninrust_nes" }
+ninrust_snes = { path = "../ninrust_snes" }
 rfd = "0.17.2"
 ringbuf = "0.6.0"
 serde = { version = "1.0.229", features = ["derive"] }

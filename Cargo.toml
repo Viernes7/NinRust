@@ -6,6 +6,7 @@ members = [
     "crates/ninrust_nes",
     "crates/ninrust_gba",
     "crates/ninrust_md",
+    "crates/ninrust_snes",
     "crates/ninrust_app",
 ]
 

@@ -76,6 +76,13 @@ impl Screen {
         self.last_smooth = smooth;
     }
 
+    /// Loads a black texture of `size` (tests that run the layout without an emulator).
+    #[cfg(test)]
+    pub(super) fn set_test_texture(&mut self, ctx: &egui::Context, size: [usize; 2]) {
+        let image = ColorImage::filled(size, Color32::BLACK);
+        self.texture = Some(ctx.load_texture("screen", image, TextureOptions::NEAREST));
+    }
+
     /// Rectangle where the image was drawn last time, if any.
     pub fn image_rect(&self) -> Option<Rect> {
         self.image_rect

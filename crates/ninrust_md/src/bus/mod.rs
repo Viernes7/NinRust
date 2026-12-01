@@ -7,7 +7,7 @@ mod state;
 mod tests_bus;
 mod z80view;
 
-pub use gun::GUN_LATCH_DELAY_MCLK;
+pub use gun::{GUN_H32_X_OFFSET_MCLK, GUN_LATCH_DELAY_MCLK};
 pub use z80view::Z80View;
 
 use crate::audio::AudioMixer;

@@ -10,6 +10,13 @@ const MCLK_PER_PIXEL: u32 = 8;
 /// sensor firing (photodiode response plus the VDP latch delay). Three
 /// pixels; see the F8.11c report for how it was chosen.
 pub const GUN_LATCH_DELAY_MCLK: u32 = 24;
+/// Calibration for 32-cell mode (256 pixels): MCLK added to the aimed column
+/// before the HV counter is latched. Games are calibrated against the H counter
+/// of a real console, where the first visible pixel of an H32 line reads about
+/// 22 counts, not 0. Lethal Enforcers II plays in this mode and, without the
+/// offset, every shot landed about 50 pixels left of the pointer (its default
+/// aim calibration maps H to x as `2 * H - 48`).
+pub const GUN_H32_X_OFFSET_MCLK: u32 = 440;
 
 impl Bus {
     /// Applies the pointer to the Justifier (buttons) for the next frame.
@@ -36,7 +43,14 @@ impl Bus {
         if let Some(g) = self.io.justifier_mut() {
             g.set_sensor(true);
         }
-        let mclk = (u32::from(p.x) * MCLK_PER_PIXEL).saturating_add(GUN_LATCH_DELAY_MCLK);
+        let offset = if self.vdp.regs().h40() {
+            0
+        } else {
+            GUN_H32_X_OFFSET_MCLK
+        };
+        let mclk = (u32::from(p.x) * MCLK_PER_PIXEL)
+            .saturating_add(GUN_LATCH_DELAY_MCLK)
+            .saturating_add(offset);
         let ext = self.io.th_interrupt_enabled(1);
         self.vdp.light_gun_hit(mclk, ext);
     }

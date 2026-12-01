@@ -5,9 +5,10 @@ use ninrust_gb::GameBoy;
 use ninrust_gba::Gba;
 use ninrust_md::MegaDrive;
 use ninrust_nes::{Nes, Region};
+use ninrust_snes::Snes;
 
 use crate::config::RegionChoice;
-use crate::error::{AppError, AppResult};
+use crate::error::AppResult;
 use crate::rom::LoadedRom;
 use crate::rom::region::{self, RegionInfo};
 
@@ -40,7 +41,7 @@ pub fn create_system(rom: &LoadedRom) -> AppResult<Box<dyn System>> {
 /// region setting applied on top of automatic detection.
 ///
 /// Extension point: each new core gets its own arm in the `match` below;
-/// systems without a core report `CoreUnavailable`.
+/// unsupported cartridges surface the core's error.
 pub fn create_system_with(rom: &LoadedRom, choice: RegionChoice) -> AppResult<Box<dyn System>> {
     match rom.rom.kind() {
         SystemKind::GameBoy | SystemKind::GameBoyColor => Ok(Box::new(GameBoy::new(&rom.rom)?)),
@@ -50,9 +51,7 @@ pub fn create_system_with(rom: &LoadedRom, choice: RegionChoice) -> AppResult<Bo
         }
         SystemKind::GameBoyAdvance => Ok(Box::new(Gba::new(&rom.rom)?)),
         SystemKind::MegaDrive => Ok(Box::new(MegaDrive::new(&rom.rom)?)),
-        SystemKind::Snes => Err(AppError::CoreUnavailable(
-            rom.rom.kind().display_name().to_string(),
-        )),
+        SystemKind::Snes => Ok(Box::new(Snes::new(&rom.rom)?)),
     }
 }
 
@@ -151,6 +150,52 @@ mod tests {
             count += 1;
         }
         println!("detected {count} Mega Drive ROMs");
+    }
+
+    #[test]
+    fn snes_rom_creates_a_core() {
+        let bytes = crate::rom::header_snes::tests::synthetic();
+        let rom = load_rom_from_bytes("test.smc", bytes).expect("synthetic rom loads");
+        let system = create_system(&rom).expect("snes core");
+        let info = system.info();
+        assert_eq!(info.kind, SystemKind::Snes);
+        assert_eq!((info.width, info.height), (256, 224));
+    }
+
+    #[test]
+    fn snes_unsupported_coprocessor_reports_the_core_error() {
+        let mut bytes = crate::rom::header_snes::tests::synthetic();
+        bytes[0x7FC0 + 0x16] = 0x13; // SuperFX
+        let rom = load_rom_from_bytes("fx.smc", bytes).expect("synthetic rom loads");
+        let Err(err) = create_system(&rom) else {
+            panic!("SuperFX must be rejected");
+        };
+        let text = err.to_string();
+        println!("error: {text}");
+        assert!(text.to_lowercase().contains("superfx"), "{text}");
+    }
+
+    /// Detects and builds a core for every user-supplied `.smc` ROM.
+    #[test]
+    #[ignore = "needs the user's ROM folder"]
+    fn user_snes_roms_are_detected() {
+        let dir = std::path::Path::new(
+            r"C:\Users\Usuario\Desktop\juegos\Flash Games\Emulador\nens\emulator-master\bin\Games_snes",
+        );
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return;
+        };
+        let mut count = 0;
+        for path in entries.flatten().map(|e| e.path()) {
+            if path.extension().is_none_or(|e| e != "smc") {
+                continue;
+            }
+            let rom = crate::rom::load_rom(&path).expect("rom loads");
+            assert_eq!(rom.rom.kind(), SystemKind::Snes, "{path:?}");
+            println!("{path:?}: core ok = {}", create_system(&rom).is_ok());
+            count += 1;
+        }
+        println!("detected {count} SNES ROMs");
     }
 
     #[test]

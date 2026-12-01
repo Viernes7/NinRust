@@ -15,6 +15,8 @@ pub mod shortcuts;
 pub mod theme;
 
 #[cfg(test)]
+mod tests_gun_gui;
+#[cfg(test)]
 mod tests_pointer;
 
 use std::path::PathBuf;

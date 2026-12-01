@@ -1932,6 +1932,7 @@ dependencies = [
  "ninrust_gba",
  "ninrust_md",
  "ninrust_nes",
+ "ninrust_snes",
  "rfd",
  "ringbuf",
  "serde",
@@ -1975,6 +1976,16 @@ name = "ninrust_nes"
 version = "0.1.0"
 dependencies = [
  "ninrust_core",
+]
+
+[[package]]
+name = "ninrust_snes"
+version = "0.1.0"
+dependencies = [
+ "flate2",
+ "ninrust_core",
+ "serde_json",
+ "zip",
 ]
 
 [[package]]
