@@ -4,6 +4,9 @@ use super::pointer::{MouseSample, image_pixel, pointer_state};
 
 const FRAME: Vec2 = vec2(320.0, 224.0);
 
+/// Game panel around the test image.
+const AREA: Rect = Rect::from_min_max(pos2(0.0, 0.0), pos2(400.0, 300.0));
+
 fn rect_at(min: (f32, f32), scale: f32) -> Rect {
     Rect::from_min_size(pos2(min.0, min.1), FRAME * scale)
 }
@@ -13,6 +16,7 @@ fn sample(x: f32, y: f32) -> MouseSample {
         pos: Some(pos2(x, y)),
         left: false,
         right: false,
+        middle: false,
         focused: true,
         over_background: true,
     }
@@ -57,12 +61,12 @@ fn buttons_map_to_trigger_and_start() {
     let r = rect_at((10.0, 10.0), 1.0);
     let mut s = sample(20.0, 30.0);
     s.left = true;
-    let p = pointer_state(true, s, Some(r), FRAME);
+    let p = pointer_state(true, s, Some(r), Some(AREA), FRAME);
     assert!(p.on_screen && p.trigger && !p.start);
     assert_eq!((p.x, p.y), (10, 20));
     s.left = false;
     s.right = true;
-    let p = pointer_state(true, s, Some(r), FRAME);
+    let p = pointer_state(true, s, Some(r), Some(AREA), FRAME);
     assert!(p.on_screen && !p.trigger && p.start);
 }
 
@@ -71,19 +75,33 @@ fn off_screen_unfocused_covered_or_other_system_is_default() {
     let r = rect_at((10.0, 10.0), 1.0);
     let mut s = sample(20.0, 30.0);
     s.left = true;
-    assert_eq!(pointer_state(false, s, Some(r), FRAME), Default::default());
-    assert_eq!(pointer_state(true, s, None, FRAME), Default::default());
+    assert_eq!(
+        pointer_state(false, s, Some(r), Some(AREA), FRAME),
+        Default::default()
+    );
+    assert_eq!(
+        pointer_state(true, s, None, Some(AREA), FRAME),
+        Default::default()
+    );
     let out = MouseSample {
-        pos: Some(pos2(0.0, 0.0)),
+        pos: Some(pos2(500.0, 0.0)),
         ..s
     };
-    assert_eq!(pointer_state(true, out, Some(r), FRAME), Default::default());
+    assert_eq!(
+        pointer_state(true, out, Some(r), Some(AREA), FRAME),
+        Default::default()
+    );
+    let no_pos = MouseSample { pos: None, ..s };
+    assert_eq!(
+        pointer_state(true, no_pos, Some(r), Some(AREA), FRAME),
+        Default::default()
+    );
     let blurred = MouseSample {
         focused: false,
         ..s
     };
     assert_eq!(
-        pointer_state(true, blurred, Some(r), FRAME),
+        pointer_state(true, blurred, Some(r), Some(AREA), FRAME),
         Default::default()
     );
     let covered = MouseSample {
@@ -91,7 +109,38 @@ fn off_screen_unfocused_covered_or_other_system_is_default() {
         ..s
     };
     assert_eq!(
-        pointer_state(true, covered, Some(r), FRAME),
+        pointer_state(true, covered, Some(r), Some(AREA), FRAME),
         Default::default()
     );
+}
+
+#[test]
+fn middle_button_over_the_image_is_off_screen_trigger() {
+    let r = rect_at((10.0, 10.0), 1.0);
+    let mut s = sample(20.0, 30.0);
+    s.middle = true;
+    let p = pointer_state(true, s, Some(r), Some(AREA), FRAME);
+    assert!(!p.on_screen && p.trigger && !p.start);
+}
+
+#[test]
+fn left_click_on_margins_is_off_screen_trigger() {
+    let r = rect_at((10.0, 10.0), 1.0);
+    let mut s = sample(2.0, 2.0);
+    s.left = true;
+    let p = pointer_state(true, s, Some(r), Some(AREA), FRAME);
+    assert!(!p.on_screen && p.trigger && !p.start);
+    assert_eq!((p.x, p.y), (0, 0));
+    s.left = false;
+    let p = pointer_state(true, s, Some(r), Some(AREA), FRAME);
+    assert!(!p.on_screen && !p.trigger);
+}
+
+#[test]
+fn right_click_on_margins_is_start_off_screen() {
+    let r = rect_at((10.0, 10.0), 1.0);
+    let mut s = sample(2.0, 2.0);
+    s.right = true;
+    let p = pointer_state(true, s, Some(r), Some(AREA), FRAME);
+    assert!(!p.on_screen && p.start && !p.trigger);
 }

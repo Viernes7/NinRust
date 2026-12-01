@@ -212,6 +212,7 @@ impl NinRustApp {
             self.mega_drive,
             pointer::sample(ctx),
             self.screen.image_rect(),
+            self.screen.area_rect(),
             frame,
         ));
         let state = self.opposing.apply(state);

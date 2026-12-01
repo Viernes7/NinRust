@@ -11,6 +11,8 @@ mod tests_eeprom;
 #[cfg(test)]
 mod tests_gun;
 #[cfg(test)]
+mod tests_gun_hold;
+#[cfg(test)]
 mod tests_mapper;
 #[cfg(test)]
 mod tests_md;
@@ -103,6 +105,8 @@ impl MegaDrive {
         let h = bus.cart.header();
         if is_justifier_game(&h.product_code, &h.overseas_title) {
             bus.io.attach_justifier();
+            bus.gun_h32_x_offset =
+                crate::bus::gun_h32_x_offset_mclk(&h.product_code, &h.overseas_title);
         }
         bus
     }

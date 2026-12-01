@@ -22,6 +22,7 @@ impl Vdp {
         let mut ev = LineEvents::default();
         let total = self.lines_per_frame();
         self.line = (self.line + 1) % total;
+        self.gun_hv = None;
         let active = self.active_lines();
         self.dma_tick_line();
         if self.line == 0 {
@@ -103,8 +104,9 @@ impl Vdp {
 
     /// Reads the HV counter (V in the high byte, H in the low byte).
     pub fn read_hv(&self, mclk_in_line: u32) -> u16 {
-        match self.hv_latched {
-            Some(v) if self.regs.hv_latch_enabled() => v,
+        match (self.hv_latched, self.gun_hv) {
+            (Some(v), _) if self.regs.hv_latch_enabled() => v,
+            (_, Some(v)) => v,
             _ => self.live_hv(mclk_in_line),
         }
     }

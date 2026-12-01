@@ -67,6 +67,10 @@ pub struct Vdp {
     odd_frame: bool,
     /// HV counter value held by a light gun hit (register 0 bit 1).
     hv_latched: Option<u16>,
+    /// Gun HV value held for the rest of the aimed line while the latch is
+    /// disabled. Not serialised: it is cleared at every line start and a frame
+    /// ends on a non-active line, so it is always `None` between frames.
+    gun_hv: Option<u16>,
     /// External (level 2) interrupt pending.
     ext_irq: bool,
     frame: FrameBuffer,
@@ -96,6 +100,7 @@ impl Vdp {
             sprite_collision: false,
             odd_frame: false,
             hv_latched: None,
+            gun_hv: None,
             ext_irq: false,
             frame: FrameBuffer::new(FRAME_WIDTH, FRAME_HEIGHT),
         }

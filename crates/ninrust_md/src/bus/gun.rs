@@ -18,6 +18,17 @@ pub const GUN_LATCH_DELAY_MCLK: u32 = 24;
 /// aim calibration maps H to x as `2 * H - 48`).
 pub const GUN_H32_X_OFFSET_MCLK: u32 = 440;
 
+/// H32 aim offset (MCLK) for the game with these header fields: Lethal
+/// Enforcers II ("GUN FIGHTERS", T-95136) needs `GUN_H32_X_OFFSET_MCLK`; the
+/// other Justifier games (Lethal Enforcers) read x = 2 * H directly.
+pub fn gun_h32_x_offset_mclk(product_code: &str, overseas_title: &str) -> u32 {
+    if product_code.contains("T-95136") || overseas_title.contains("GUN FIGHTERS") {
+        GUN_H32_X_OFFSET_MCLK
+    } else {
+        0
+    }
+}
+
 impl Bus {
     /// Applies the pointer to the Justifier (buttons) for the next frame.
     pub fn set_pointer(&mut self, pointer: PointerState) {
@@ -46,7 +57,7 @@ impl Bus {
         let offset = if self.vdp.regs().h40() {
             0
         } else {
-            GUN_H32_X_OFFSET_MCLK
+            self.gun_h32_x_offset
         };
         let mclk = (u32::from(p.x) * MCLK_PER_PIXEL)
             .saturating_add(GUN_LATCH_DELAY_MCLK)

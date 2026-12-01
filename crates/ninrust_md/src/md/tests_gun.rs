@@ -103,6 +103,22 @@ fn level2_interrupt_needs_both_enables() {
 }
 
 #[test]
+fn off_screen_trigger_reaches_port_without_latch() {
+    let mut md = gun_md();
+    reg(&mut md, 0, 0x02);
+    reg(&mut md, 11, 0x08);
+    md.bus.io.write(0x0B, 0xE0); // TH/TR outputs plus TH interrupt
+    md.bus.io.write(0x05, 0x00); // blue gun selected, TH low
+    let mut p = ptr(0, 0, false);
+    p.trigger = true;
+    md.bus.set_pointer(p);
+    run_to_line(&mut md, 100);
+    assert!(md.bus.vdp.latched_hv().is_none());
+    assert_eq!(md.bus.vdp.interrupt_level(), 0);
+    assert_eq!(md.bus.io.read(0x05) & 1, 0, "DATA0 low: trigger pressed");
+}
+
+#[test]
 fn off_screen_pointer_does_not_latch() {
     let mut md = gun_md();
     reg(&mut md, 0, 0x02);

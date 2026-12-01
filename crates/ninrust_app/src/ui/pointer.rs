@@ -1,4 +1,7 @@
 //! Mouse as a light gun: window position to image pixel, and the crosshair.
+//!
+//! Left button = trigger, right button = Start, middle button or a left click
+//! on the black margins around the image = off-screen shot (reload).
 
 use eframe::egui::{self, Color32, CursorIcon, Order, Painter, Pos2, Rect, Stroke, Vec2};
 use ninrust_core::PointerState;
@@ -12,6 +15,8 @@ pub struct MouseSample {
     pub left: bool,
     /// Right button held.
     pub right: bool,
+    /// Middle button held (off-screen shot).
+    pub middle: bool,
     /// Window has focus.
     pub focused: bool,
     /// The pointer is over the bare background (no menu, popup or window).
@@ -40,37 +45,60 @@ pub fn image_pixel(pos: Pos2, rect: Rect, frame: Vec2) -> Option<(u16, u16)> {
     ))
 }
 
-/// Builds the pointer state: left button = trigger, right button = start.
-/// Any other system than Mega Drive, no image or no focus gives the default.
+/// Builds the pointer state: left button = trigger, right button = start,
+/// middle button = off-screen shot. `area` is the game panel; a pointer inside
+/// it but outside the image (the black margins) aims off screen, so a left or
+/// middle click there reloads. Any other system than Mega Drive, no image, no
+/// focus, or a pointer outside the game panel gives the default.
 pub fn pointer_state(
     mega_drive: bool,
     sample: MouseSample,
     image: Option<Rect>,
+    area: Option<Rect>,
     frame: Vec2,
 ) -> PointerState {
-    let (true, Some(rect), Some(pos), true) = (mega_drive, image, sample.pos, sample.focused)
-    else {
+    let (true, Some(rect), Some(pos), true, true) = (
+        mega_drive,
+        image,
+        sample.pos,
+        sample.focused,
+        sample.over_background,
+    ) else {
         return PointerState::default();
     };
-    let Some((x, y)) = image_pixel(pos, rect, frame).filter(|_| sample.over_background) else {
-        return PointerState::default();
-    };
-    PointerState {
-        x,
-        y,
-        on_screen: true,
-        trigger: sample.left,
+    let off_screen = |trigger: bool| PointerState {
+        x: 0,
+        y: 0,
+        on_screen: false,
+        trigger,
         start: sample.right,
+    };
+    if let Some((x, y)) = image_pixel(pos, rect, frame) {
+        if sample.middle {
+            return off_screen(true);
+        }
+        return PointerState {
+            x,
+            y,
+            on_screen: true,
+            trigger: sample.left,
+            start: sample.right,
+        };
     }
+    if area.is_some_and(|a| a.contains(pos)) {
+        return off_screen(sample.left || sample.middle);
+    }
+    PointerState::default()
 }
 
 /// Reads the mouse from egui.
 pub fn sample(ctx: &egui::Context) -> MouseSample {
-    let (pos, left, right, focused) = ctx.input(|i| {
+    let (pos, left, right, middle, focused) = ctx.input(|i| {
         (
             i.pointer.latest_pos(),
             i.pointer.button_down(egui::PointerButton::Primary),
             i.pointer.button_down(egui::PointerButton::Secondary),
+            i.pointer.button_down(egui::PointerButton::Middle),
             i.focused,
         )
     });
@@ -82,6 +110,7 @@ pub fn sample(ctx: &egui::Context) -> MouseSample {
         pos,
         left,
         right,
+        middle,
         focused,
         over_background,
     }

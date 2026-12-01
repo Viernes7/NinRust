@@ -25,6 +25,7 @@ pub struct Screen {
     last_number: Option<u64>,
     last_smooth: bool,
     image_rect: Option<Rect>,
+    area_rect: Option<Rect>,
 }
 
 impl Screen {
@@ -88,12 +89,18 @@ impl Screen {
         self.image_rect
     }
 
+    /// Game panel rectangle (image plus black margins) drawn last time.
+    pub fn area_rect(&self) -> Option<Rect> {
+        self.area_rect
+    }
+
     /// Draws the frame centered on a black background. With `gun` set, the
     /// image captures mouse clicks, hides the system cursor and shows a
     /// crosshair.
     pub fn show(&mut self, ui: &mut egui::Ui, gun: bool) {
         let area = ui.available_rect_before_wrap();
         ui.painter().rect_filled(area, 0.0, Color32::BLACK);
+        self.area_rect = Some(area);
         let Some(texture) = &self.texture else {
             self.image_rect = None;
             return;

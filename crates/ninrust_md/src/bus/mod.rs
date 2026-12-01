@@ -7,7 +7,7 @@ mod state;
 mod tests_bus;
 mod z80view;
 
-pub use gun::{GUN_H32_X_OFFSET_MCLK, GUN_LATCH_DELAY_MCLK};
+pub use gun::{GUN_H32_X_OFFSET_MCLK, GUN_LATCH_DELAY_MCLK, gun_h32_x_offset_mclk};
 pub use z80view::Z80View;
 
 use crate::audio::AudioMixer;
@@ -49,6 +49,8 @@ pub struct Bus {
     pub(crate) mclk_in_line: u32,
     pub(crate) stall: u32,
     pub(crate) pointer: PointerState,
+    /// H32 light gun aim offset in MCLK, chosen from the cartridge header.
+    pub(crate) gun_h32_x_offset: u32,
 }
 
 impl Bus {
@@ -75,6 +77,7 @@ impl Bus {
             mclk_in_line: 0,
             stall: 0,
             pointer: PointerState::default(),
+            gun_h32_x_offset: 0,
         }
     }
 

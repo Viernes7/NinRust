@@ -45,6 +45,7 @@ fn pass(
             true,
             pointer::sample(ctx),
             screen.image_rect(),
+            screen.area_rect(),
             screen.frame_size(),
         );
     });
@@ -154,4 +155,50 @@ fn unfocused_window_gives_no_pointer() {
     let moved = vec![Event::PointerMoved(centre)];
     let state = pass(&ctx, &mut screen, &mut messages, moved, false);
     assert_eq!(state, PointerState::default());
+}
+
+#[test]
+fn middle_click_over_the_image_is_an_off_screen_shot() {
+    let (ctx, mut screen, mut messages) = setup(true);
+    let (centre, _) = aim_at_centre(&ctx, &mut screen, &mut messages);
+    let down = vec![button(centre, PointerButton::Middle, true)];
+    let state = pass(&ctx, &mut screen, &mut messages, down, true);
+    assert!(!state.on_screen && state.trigger, "{state:?}");
+}
+
+#[test]
+fn left_click_on_the_margin_is_an_off_screen_shot() {
+    let (ctx, mut screen, mut messages) = setup(true);
+    aim_at_centre(&ctx, &mut screen, &mut messages);
+    let rect = screen.image_rect().expect("image drawn");
+    let area = screen.area_rect().expect("area drawn");
+    let pos = pos2(area.min.x + 1.0, rect.center().y);
+    assert!(!rect.contains(pos) && area.contains(pos));
+    pass(
+        &ctx,
+        &mut screen,
+        &mut messages,
+        vec![Event::PointerMoved(pos)],
+        true,
+    );
+    let down = vec![button(pos, PointerButton::Primary, true)];
+    let state = pass(&ctx, &mut screen, &mut messages, down, true);
+    assert!(!state.on_screen && state.trigger, "{state:?}");
+}
+
+#[test]
+fn left_click_on_the_menu_bar_does_not_fire() {
+    let (ctx, mut screen, mut messages) = setup(true);
+    aim_at_centre(&ctx, &mut screen, &mut messages);
+    let pos = pos2(300.0, 2.0);
+    pass(
+        &ctx,
+        &mut screen,
+        &mut messages,
+        vec![Event::PointerMoved(pos)],
+        true,
+    );
+    let down = vec![button(pos, PointerButton::Primary, true)];
+    let state = pass(&ctx, &mut screen, &mut messages, down, true);
+    assert!(!state.trigger, "{state:?}");
 }
