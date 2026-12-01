@@ -64,6 +64,7 @@ impl System for Snes {
             frame_rate,
             sample_rate: SAMPLE_RATE,
             buttons: &BUTTONS,
+            max_players: 2,
         }
     }
 

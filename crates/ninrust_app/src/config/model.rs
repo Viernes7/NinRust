@@ -4,6 +4,8 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+use super::keys::{KeyMap, KeySystem, SystemKeys};
+use super::net_cfg::NetConfig;
 use super::region::RegionChoice;
 
 /// Whole configuration file.
@@ -21,6 +23,10 @@ pub struct Config {
     /// Per-game region overrides for NES games, keyed by the ROM's CRC-32 as
     /// eight upper-case hex digits. Games set to Auto have no entry.
     pub region_overrides: BTreeMap<String, RegionChoice>,
+    /// Per-game player-count overrides keyed by the ROM's CRC-32 (upper-case hex).
+    pub players_overrides: BTreeMap<String, u8>,
+    /// Local-network play settings.
+    pub net: NetConfig,
 }
 
 /// Video settings.
@@ -78,11 +84,71 @@ pub struct PathsConfig {
 }
 
 /// Input bindings per system.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct InputConfig {
-    /// Game Boy keyboard bindings.
+    /// Legacy Game Boy table, still read (F10.6: migrate).
     pub gameboy: GameBoyKeys,
+    /// NES keys.
+    pub nes: SystemKeys,
+    /// SNES keys.
+    pub snes: SystemKeys,
+    /// Game Boy keys.
+    pub gb: SystemKeys,
+    /// Game Boy Color keys.
+    pub gbc: SystemKeys,
+    /// Game Boy Advance keys.
+    pub gba: SystemKeys,
+    /// Genesis keys.
+    pub genesis: SystemKeys,
+}
+
+impl Default for InputConfig {
+    fn default() -> Self {
+        Self {
+            gameboy: GameBoyKeys::default(),
+            nes: SystemKeys::defaults(KeySystem::Nes),
+            snes: SystemKeys::defaults(KeySystem::Snes),
+            gb: SystemKeys::defaults(KeySystem::Gb),
+            gbc: SystemKeys::defaults(KeySystem::Gbc),
+            gba: SystemKeys::defaults(KeySystem::Gba),
+            genesis: SystemKeys::defaults(KeySystem::Genesis),
+        }
+    }
+}
+
+impl InputConfig {
+    fn table_mut(&mut self, sys: KeySystem) -> &mut SystemKeys {
+        match sys {
+            KeySystem::Nes => &mut self.nes,
+            KeySystem::Snes => &mut self.snes,
+            KeySystem::Gb => &mut self.gb,
+            KeySystem::Gbc => &mut self.gbc,
+            KeySystem::Gba => &mut self.gba,
+            KeySystem::Genesis => &mut self.genesis,
+        }
+    }
+
+    /// Fills missing or blank player 1 keys of every system.
+    pub fn fill_defaults(&mut self) -> Vec<String> {
+        let mut warnings = Vec::new();
+        for sys in KeySystem::ALL {
+            let name = table_name(sys);
+            warnings.extend(self.table_mut(sys).fill_defaults(sys, name));
+        }
+        warnings
+    }
+}
+
+fn table_name(sys: KeySystem) -> &'static str {
+    match sys {
+        KeySystem::Nes => "nes",
+        KeySystem::Snes => "snes",
+        KeySystem::Gb => "gb",
+        KeySystem::Gbc => "gbc",
+        KeySystem::Gba => "gba",
+        KeySystem::Genesis => "genesis",
+    }
 }
 
 /// Game Boy key names (egui key names).
@@ -146,6 +212,32 @@ impl Default for GameBoyKeys {
 }
 
 impl Config {
+    /// Keys of a system for player 0 or 1.
+    pub fn keys(&self, sys: KeySystem, player: u8) -> &KeyMap {
+        let t = match sys {
+            KeySystem::Nes => &self.input.nes,
+            KeySystem::Snes => &self.input.snes,
+            KeySystem::Gb => &self.input.gb,
+            KeySystem::Gbc => &self.input.gbc,
+            KeySystem::Gba => &self.input.gba,
+            KeySystem::Genesis => &self.input.genesis,
+        };
+        if player == 0 { &t.p1 } else { &t.p2 }
+    }
+
+    /// Mutable keys of a system for player 0 or 1.
+    pub fn keys_mut(&mut self, sys: KeySystem, player: u8) -> &mut KeyMap {
+        let t = self.input.table_mut(sys);
+        if player == 0 { &mut t.p1 } else { &mut t.p2 }
+    }
+
+    /// User-chosen player count for the ROM with this CRC-32, if any.
+    pub fn players_override(&self, rom_crc32: u32) -> Option<u8> {
+        self.players_overrides
+            .get(&RegionChoice::key(rom_crc32))
+            .copied()
+    }
+
     /// The region setting stored for the ROM with this CRC-32 (Auto when none).
     pub fn region_choice(&self, rom_crc32: u32) -> RegionChoice {
         self.region_overrides
@@ -223,6 +315,10 @@ impl Config {
                 value.clone_from(default);
             }
         }
+        warnings.extend(self.input.fill_defaults());
+        warnings.extend(self.net.sanitize());
+        warnings.extend(self.input.fill_defaults());
+        warnings.extend(self.net.sanitize());
         warnings
     }
 }

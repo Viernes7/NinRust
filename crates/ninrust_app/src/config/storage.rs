@@ -5,6 +5,8 @@ use std::path::{Path, PathBuf};
 
 use super::model::Config;
 use crate::error::{AppError, AppResult};
+use crate::storage::atomic::write_atomic;
+use crate::storage::paths::AppPaths;
 
 /// A configuration plus any warnings produced while loading it.
 #[derive(Debug, Clone, PartialEq)]
@@ -17,7 +19,12 @@ pub struct LoadedConfig {
 
 /// Parses TOML text; the error is the TOML error text.
 pub fn parse_config(text: &str) -> Result<Config, String> {
-    toml::from_str::<Config>(text).map_err(|e| e.to_string())
+    let mut config = toml::from_str::<Config>(text).map_err(|e| e.to_string())?;
+    if let Ok(raw) = text.parse::<toml::Table>() {
+        super::migrate::migrate(&mut config, &raw);
+    }
+    config.input.fill_defaults();
+    Ok(config)
 }
 
 fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
@@ -65,13 +72,13 @@ pub fn load_or_create(path: &Path) -> AppResult<LoadedConfig> {
 
 /// Writes the configuration atomically (temp file, then rename).
 pub fn save_config(path: &Path, config: &Config) -> AppResult<()> {
-    if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
-        std::fs::create_dir_all(parent).map_err(|e| AppError::io(parent, e))?;
-    }
     let text = toml::to_string_pretty(config).map_err(|e| AppError::Config(e.to_string()))?;
-    let tmp = with_suffix(path, ".tmp");
-    std::fs::write(&tmp, text).map_err(|e| AppError::io(&tmp, e))?;
-    std::fs::rename(&tmp, path).map_err(|e| AppError::io(path, e))
+    write_atomic(path, text.as_bytes())
+}
+
+/// Saves the configuration to its place in the application folders.
+pub fn save_now(config: &Config, paths: &AppPaths) -> AppResult<()> {
+    save_config(&paths.config_file(), config)
 }
 
 #[cfg(test)]

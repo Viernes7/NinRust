@@ -17,6 +17,7 @@ pub struct BatterySaver {
     frames: u32,
     pending: bool,
     failing: bool,
+    enabled: bool,
 }
 
 impl BatterySaver {
@@ -27,12 +28,18 @@ impl BatterySaver {
             frames: 0,
             pending: false,
             failing: false,
+            enabled: true,
         }
     }
 
     /// Destination `.sav` file.
     pub fn path(&self) -> &Path {
         &self.path
+    }
+
+    /// Enables or disables writing the file (guests of a netplay session).
+    pub fn set_enabled(&mut self, on: bool) {
+        self.enabled = on;
     }
 
     /// True while the last write failed (a retry is pending).
@@ -53,6 +60,10 @@ impl BatterySaver {
 
     /// Checks now and writes if the RAM is dirty or a previous write failed.
     pub fn flush(&mut self, system: &mut dyn System) -> AppResult<bool> {
+        if !self.enabled {
+            let _ = system.take_battery_dirty();
+            return Ok(false);
+        }
         if system.take_battery_dirty() {
             self.pending = true;
         }
@@ -107,6 +118,7 @@ pub(crate) mod fake {
                 frame_rate: 59.7,
                 sample_rate: 44_100,
                 buttons: &[],
+                max_players: 1,
             }
         }
         fn reset(&mut self) {}

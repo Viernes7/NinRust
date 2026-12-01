@@ -63,6 +63,7 @@ impl System for MegaDrive {
             frame_rate,
             sample_rate: SAMPLE_RATE,
             buttons: &BUTTONS,
+            max_players: 2,
         }
     }
 
@@ -116,6 +117,7 @@ impl System for MegaDrive {
         self.bus.save_pointer(&mut w);
         self.bus.cart.save_mapper_state(&mut w);
         self.bus.cart.save_eeprom_state(&mut w);
+        self.bus.mixer.save_state(&mut w);
         encode_state(
             STATE_VERSION,
             SystemKind::MegaDrive,
@@ -153,6 +155,9 @@ impl System for MegaDrive {
         if header.version >= 3 {
             bus.cart.load_mapper_state(&mut r)?;
             bus.cart.load_eeprom_state(&mut r)?;
+        }
+        if header.version >= 4 {
+            bus.mixer.load_state(&mut r)?;
         }
         self.m68k = m68k;
         self.z80 = z80;

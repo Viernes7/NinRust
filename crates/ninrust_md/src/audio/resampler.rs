@@ -1,5 +1,12 @@
 //! Linear-interpolation resampler for interleaved stereo i32 samples.
 
+use ninrust_core::CoreResult;
+use ninrust_core::state_format::{StateReader, StateWriter};
+
+/// Most pending input frames a loaded state may carry (a state is saved right
+/// after a drain, so a real queue holds a handful of frames).
+const MAX_QUEUE: usize = 1 << 16;
+
 /// Fixed-point (32.32) phase accumulator resampler.
 #[derive(Debug, Clone)]
 pub struct Resampler {
@@ -66,4 +73,46 @@ impl Resampler {
         self.queue.drain(..used);
         self.pos -= (used as u64) << 32;
     }
+
+    /// Serialises the phase, the pending input and the activity flag.
+    pub fn save_state(&self, w: &mut StateWriter) {
+        w.write_u64(self.pos);
+        w.write_bool(self.active);
+        write_pairs(w, &self.queue);
+    }
+
+    /// Restores the state written by [`Resampler::save_state`].
+    pub fn load_state(&mut self, r: &mut StateReader) -> CoreResult<()> {
+        let pos = r.read_u64()?;
+        self.active = r.read_bool()?;
+        self.queue = read_pairs(r)?;
+        // The position may legitimately run ahead of the queue (the PSG step is
+        // larger than one input frame); only reject absurd values.
+        self.pos = pos.min((MAX_QUEUE as u64) << 32);
+        Ok(())
+    }
+}
+
+/// Writes a length-prefixed list of stereo frames.
+pub fn write_pairs(w: &mut StateWriter, v: &[(i32, i32)]) {
+    w.write_u32(u32::try_from(v.len()).unwrap_or(u32::MAX));
+    for &(l, r) in v {
+        w.write_i32(l);
+        w.write_i32(r);
+    }
+}
+
+/// Reads a list written by [`write_pairs`], rejecting absurd lengths.
+pub fn read_pairs(r: &mut StateReader) -> CoreResult<Vec<(i32, i32)>> {
+    let len = r.read_u32()? as usize;
+    if len > MAX_QUEUE || len.saturating_mul(8) > r.remaining() {
+        return Err(ninrust_core::CoreError::StateCorrupted(
+            "Audio queue length is invalid.".to_string(),
+        ));
+    }
+    let mut v = Vec::with_capacity(len);
+    for _ in 0..len {
+        v.push((r.read_i32()?, r.read_i32()?));
+    }
+    Ok(v)
 }

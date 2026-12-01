@@ -10,6 +10,8 @@ pub mod headless;
 pub mod input;
 pub mod inspect;
 pub mod logging;
+pub mod net;
+pub mod recent;
 pub mod rom;
 pub mod storage;
 pub mod texts;

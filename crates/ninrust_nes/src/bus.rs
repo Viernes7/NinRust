@@ -57,6 +57,8 @@ impl Bus {
 
     /// Builds a bus of the given region around `cart`.
     pub fn with_region(cart: Cartridge, sample_rate: u32, region: Region) -> Self {
+        let mut pads = Joypads::new();
+        pads.set_four_score(cart.four_score());
         Self {
             region,
             dot_rem: 0,
@@ -64,7 +66,7 @@ impl Bus {
             ppu: Ppu::with_region(region),
             apu: Apu::with_region(sample_rate, region),
             cart,
-            pads: Joypads::new(),
+            pads,
             open_bus: 0,
             cycles: 0,
             nmi_latch: false,

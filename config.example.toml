@@ -16,6 +16,18 @@ latency_ms = 60       # Target audio buffer length
 saves_dir   = ""      # Empty = %APPDATA%\NinRust\saves
 last_rom_dir = ""
 
+# Per-system key tables (all optional; missing keys use defaults):
+#   [input.nes] [input.snes] [input.gb] [input.gbc] [input.gba] [input.genesis]
+# Each holds up/down/left/right plus the physical button names of that system
+# (NES/GB/GBC: a b select start; GBA adds l r; SNES: b a y x l r select start;
+# Genesis: a b c x y z mode start). Player 2 keys go in [input.<system>.p2]
+# and are empty by default. The legacy [input.gameboy] table below is still read
+# and, when [input.gb]/[input.gbc] are absent, copied into them.
+# Example:
+# [input.nes.p2]
+# up = "I"
+# a  = "K"
+
 # Key names follow egui::Key names (e.g. "ArrowUp", "Z", "Enter").
 [input.gameboy]
 up     = "ArrowUp"
@@ -36,3 +48,14 @@ z      = "D"      # Button Z (Mega Drive only)
 # known ROMs, file-name tags). Normally set from Options > NES region.
 [region_overrides]
 # CAA9A4EA = "pal"
+
+# Per-game player-count override, keyed by the ROM's CRC-32 (8 hex digits).
+# It cannot exceed what the emulated system supports.
+[players_overrides]
+# CAA9A4EA = 2
+
+# Local-network play.
+[net]
+udp_port    = 47160   # Party discovery
+tcp_port    = 47161   # Hosted game
+input_delay = 3       # Frames of input delay (2-6)

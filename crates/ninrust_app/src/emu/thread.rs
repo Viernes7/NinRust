@@ -1,30 +1,20 @@
 //! The emulation thread and the handle the UI uses to drive it.
 
 use std::path::PathBuf;
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError};
+use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::JoinHandle;
-use std::time::{Duration, Instant};
 
 use ninrust_core::{FrameBuffer, InputState, System};
 
 use super::battery::BatterySaver;
 use super::command::{EmuCommand, EmuEvent};
-use super::pacing::{FramePacer, PaceAction, audio_needs_frame};
+use super::lockstep::Lockstep;
 use super::replay_run::{Player, Recorder};
 use super::state_io;
 use crate::audio::AudioSink;
 use crate::error::{AppError, AppResult};
 use crate::{logging, texts};
-
-/// Maximum frames run in a row before commands are checked again.
-const MAX_FRAMES_PER_BURST: u32 = 3;
-/// How long a paused thread waits for a command.
-const PAUSE_POLL: Duration = Duration::from_millis(50);
-/// Sleep used while the audio queue is full.
-const AUDIO_WAIT: Duration = Duration::from_millis(1);
-/// Longest single sleep in the clock-paced fallback.
-const MAX_PACE_SLEEP: Duration = Duration::from_millis(5);
 
 /// Latest frame published by the emulation thread.
 #[derive(Debug, Clone)]
@@ -33,6 +23,19 @@ pub struct SharedFrame {
     pub frame: FrameBuffer,
     /// Number of frames emulated so far.
     pub number: u64,
+}
+
+/// Command-only sender that can be used from other threads (the net thread).
+#[derive(Debug, Clone)]
+pub struct EmuSender {
+    commands: Sender<EmuCommand>,
+}
+
+impl EmuSender {
+    /// Sends a command; a closed channel is ignored.
+    pub fn send(&self, cmd: EmuCommand) {
+        let _ = self.commands.send(cmd);
+    }
 }
 
 /// UI-side handle to a running emulation thread.
@@ -72,6 +75,9 @@ impl EmuHandle {
             battery_error_reported: false,
             recorder: None,
             player: None,
+            net: None,
+            frame_no: 0,
+            net_start: None,
         };
         let join = std::thread::Builder::new()
             .name("ninrust-emu".into())
@@ -88,6 +94,13 @@ impl EmuHandle {
     /// Sends a command; a closed channel is ignored.
     pub fn send(&self, cmd: EmuCommand) {
         let _ = self.commands.send(cmd);
+    }
+
+    /// Returns a cloneable sender that can only send commands.
+    pub fn sender(&self) -> EmuSender {
+        EmuSender {
+            commands: self.commands.clone(),
+        }
     }
 
     /// Returns the next pending event, if any.
@@ -120,23 +133,30 @@ fn lock(shared: &Mutex<SharedFrame>) -> MutexGuard<'_, SharedFrame> {
     shared.lock().unwrap_or_else(|p| p.into_inner())
 }
 
-struct Worker {
-    system: Box<dyn System>,
-    audio: Option<AudioSink>,
-    commands: Receiver<EmuCommand>,
-    events: Sender<EmuEvent>,
-    shared: Arc<Mutex<SharedFrame>>,
-    input: InputState,
-    paused: bool,
-    quit: bool,
-    battery: Option<BatterySaver>,
-    battery_error_reported: bool,
-    recorder: Option<Recorder>,
-    player: Option<Player>,
+pub(super) struct Worker {
+    pub(super) system: Box<dyn System>,
+    pub(super) audio: Option<AudioSink>,
+    pub(super) commands: Receiver<EmuCommand>,
+    pub(super) events: Sender<EmuEvent>,
+    pub(super) shared: Arc<Mutex<SharedFrame>>,
+    pub(super) input: InputState,
+    pub(super) paused: bool,
+    pub(super) quit: bool,
+    pub(super) battery: Option<BatterySaver>,
+    pub(super) battery_error_reported: bool,
+    pub(super) recorder: Option<Recorder>,
+    pub(super) player: Option<Player>,
+    pub(super) net: Option<Lockstep>,
+    pub(super) frame_no: u32,
+    /// Frame fixed by `LoadStateBytes` and consumed by the next `NetBegin`.
+    pub(super) net_start: Option<u32>,
 }
 
 impl Worker {
-    fn apply(&mut self, cmd: EmuCommand) {
+    pub(super) fn apply(&mut self, cmd: EmuCommand) {
+        let Some(cmd) = self.apply_net(cmd) else {
+            return;
+        };
         match cmd {
             EmuCommand::SetInput(input) => self.input = input,
             EmuCommand::Pause => self.paused = true,
@@ -172,11 +192,12 @@ impl Worker {
             EmuCommand::StopRecording => self.finish_recording(),
             EmuCommand::PlayReplay { path } => self.play_replay(&path),
             EmuCommand::Quit => self.quit = true,
+            _ => {}
         }
     }
 
     /// Writes the active recording (if any) and reports the result.
-    fn finish_recording(&mut self) {
+    pub(super) fn finish_recording(&mut self) {
         let Some(rec) = self.recorder.take() else {
             return;
         };
@@ -199,7 +220,7 @@ impl Worker {
     }
 
     /// Stops the active playback (if any) and reports it.
-    fn end_playback(&mut self) {
+    pub(super) fn end_playback(&mut self) {
         let Some(player) = self.player.take() else {
             return;
         };
@@ -283,69 +304,11 @@ impl Worker {
         self.flush_battery(false);
     }
 
-    fn run_loop(&mut self, frame_rate: f64) {
-        let clock = Instant::now();
-        let mut pacer = FramePacer::new(frame_rate);
-        let mut was_paused = false;
-        let mut samples: Vec<i16> = Vec::new();
-        while !self.quit {
-            loop {
-                match self.commands.try_recv() {
-                    Ok(cmd) => self.apply(cmd),
-                    Err(TryRecvError::Empty) => break,
-                    Err(TryRecvError::Disconnected) => return,
-                }
-            }
-            if self.quit {
-                return;
-            }
-            if self.paused {
-                was_paused = true;
-                match self.commands.recv_timeout(PAUSE_POLL) {
-                    Ok(cmd) => self.apply(cmd),
-                    Err(RecvTimeoutError::Timeout) => {}
-                    Err(RecvTimeoutError::Disconnected) => return,
-                }
-                continue;
-            }
-            if was_paused {
-                pacer.reset(clock.elapsed());
-                was_paused = false;
-            }
-            for _ in 0..MAX_FRAMES_PER_BURST {
-                if !self.step(&mut pacer, clock, &mut samples) {
-                    break;
-                }
-            }
-        }
-    }
-
-    /// Runs one frame if due; returns false after sleeping instead.
-    fn step(&mut self, pacer: &mut FramePacer, clock: Instant, samples: &mut Vec<i16>) -> bool {
-        let due = match &self.audio {
-            Some(sink) => {
-                let due = audio_needs_frame(sink.queued_samples(), sink.target_samples());
-                if !due {
-                    std::thread::sleep(AUDIO_WAIT);
-                }
-                due
-            }
-            None => match pacer.next_action(clock.elapsed()) {
-                PaceAction::RunFrame => true,
-                PaceAction::Sleep(d) => {
-                    std::thread::sleep(d.min(MAX_PACE_SLEEP));
-                    false
-                }
-            },
+    pub(super) fn run_one_frame(&mut self, samples: &mut Vec<i16>) {
+        let (input, in_net) = match self.take_net_input() {
+            Some(input) => (input, true),
+            None => (self.frame_input(), false),
         };
-        if due {
-            self.run_one_frame(samples);
-        }
-        due
-    }
-
-    fn run_one_frame(&mut self, samples: &mut Vec<i16>) {
-        let input = self.frame_input();
         self.system.run_frame(&input);
         samples.clear();
         self.system.drain_audio(samples);
@@ -364,6 +327,12 @@ impl Worker {
         }
         shared.number += 1;
         drop(shared);
+        let done = self.frame_no;
+        self.frame_no = done.wrapping_add(1);
+        if in_net {
+            let crc = self.system.frame().crc32();
+            let _ = self.events.send(EmuEvent::NetFrame { frame: done, crc });
+        }
         if self.player.is_some() {
             let _ = self.system.take_battery_dirty();
         } else {

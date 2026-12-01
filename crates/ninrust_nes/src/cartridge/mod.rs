@@ -1,6 +1,7 @@
 //! Cartridge: iNES / NES 2.0 header, memory and mapper wiring.
 
 pub mod header;
+pub mod players_db;
 
 #[cfg(test)]
 mod test_support;
@@ -9,6 +10,7 @@ mod tests;
 #[cfg(test)]
 mod tests_header;
 
+use ninrust_core::Crc32Hasher;
 use ninrust_core::error::{CoreError, CoreResult};
 use ninrust_core::state_format::{StateReader, StateWriter};
 
@@ -27,6 +29,7 @@ pub struct Cartridge {
     mem: CartMemory,
     mapper: Mapper,
     battery: bool,
+    four_score: bool,
 }
 
 impl Cartridge {
@@ -67,12 +70,23 @@ impl Cartridge {
             battery: header.battery,
         };
         let mapper = Mapper::new(&config)?;
+        let mut hasher = Crc32Hasher::new();
+        hasher.update(prg);
+        hasher.update(chr);
+        let four_score = header.declares_four_score()
+            || players_db::lookup(hasher.finish()).is_some_and(|n| n >= 4);
         Ok(Self {
+            four_score,
             battery: header.battery,
             header,
             mem,
             mapper,
         })
+    }
+
+    /// Whether the game uses a Four Score (declared by header or known database).
+    pub fn four_score(&self) -> bool {
+        self.four_score
     }
 
     /// The parsed header.

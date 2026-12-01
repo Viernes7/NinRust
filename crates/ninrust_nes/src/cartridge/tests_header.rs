@@ -102,3 +102,17 @@ fn four_screen_bit_wins() {
     let h = parse(&ines(0, 1, 1, 0x09)).expect("valid");
     assert_eq!(h.mirroring, Mirroring::FourScreen);
 }
+
+#[test]
+fn byte_15_four_score_is_read_only_in_nes2() {
+    let mut rom = ines(0, 1, 1, 0);
+    rom[7] = 0x08;
+    rom[15] = 0x02;
+    let h = parse(&rom).expect("valid");
+    assert_eq!(h.expansion_device, Some(2));
+    assert!(h.declares_four_score());
+    rom[7] = 0;
+    let h = parse(&rom).expect("valid");
+    assert_eq!(h.expansion_device, None);
+    assert!(!h.declares_four_score());
+}

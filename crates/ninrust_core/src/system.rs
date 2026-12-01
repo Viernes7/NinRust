@@ -97,6 +97,8 @@ pub struct SystemInfo {
     pub sample_rate: u32,
     /// Buttons the system uses.
     pub buttons: &'static [Button],
+    /// Ceiling of the core, 1..=4.
+    pub max_players: u8,
 }
 
 /// Contract implemented by every emulation core.
@@ -105,6 +107,10 @@ pub trait System: Send {
     fn info(&self) -> SystemInfo;
     /// Resets the system to its power-on state.
     fn reset(&mut self);
+    /// Players the loaded game supports (1..=`info().max_players`).
+    fn players(&self) -> u8 {
+        self.info().max_players.clamp(1, 2)
+    }
     /// Emulates exactly one frame.
     fn run_frame(&mut self, input: &InputState);
     /// Returns the last completed frame.

@@ -5,7 +5,7 @@ use ninrust_core::CoreResult;
 use ninrust_core::state_format::{StateReader, StateWriter};
 
 impl Bus {
-    /// Serialises RAMs, bus registers and every device (not the mixer).
+    /// Serialises RAMs, bus registers and every device (the mixer is stored separately, state version 4).
     pub fn save_state(&self, w: &mut StateWriter) {
         w.write_bytes(&self.work_ram[..]);
         w.write_bytes(&self.z80_ram[..]);

@@ -32,12 +32,22 @@ pub struct CartridgeHeader {
     pub trainer: bool,
     /// Whether the header is in NES 2.0 format.
     pub nes2: bool,
+    /// NES 2.0 byte 15 (default expansion device); `None` for iNES 1.0.
+    pub expansion_device: Option<u8>,
 }
+
+/// NES 2.0 default expansion device value for the Four Score.
+pub const EXPANSION_FOUR_SCORE: u8 = 0x02;
 
 impl CartridgeHeader {
     /// Offset of the PRG ROM data inside the file.
     pub fn prg_offset(&self) -> usize {
         HEADER_LEN + if self.trainer { TRAINER_LEN } else { 0 }
+    }
+
+    /// Whether the header declares a Four Score (NES 2.0 byte 15 = `$02`).
+    pub fn declares_four_score(&self) -> bool {
+        self.expansion_device == Some(EXPANSION_FOUR_SCORE)
     }
 }
 
@@ -79,6 +89,7 @@ pub fn parse(rom: &[u8]) -> CoreResult<CartridgeHeader> {
         battery: flags6 & 2 != 0,
         trainer: flags6 & 4 != 0,
         nes2,
+        expansion_device: nes2.then(|| b(15) & 0x3F),
     };
     if nes2 {
         fill_nes2(&mut hdr, b(4), b(5), b(8), b(9), b(10), b(11))?;

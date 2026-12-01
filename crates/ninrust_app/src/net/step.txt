@@ -1,0 +1,16 @@
+    fn step_pending(&mut self) {
+        let password = self.cfg.password.clone();
+        for p in std::mem::take(&mut self.pending) {
+            let rules = Rules {
+                rom_crc: self.cfg.rom_crc,
+                rom_len: self.cfg.rom_len,
+                password: password.as_deref(),
+                seat_free: self.free_seat().is_some(),
+            };
+            match handshake(p, &rules) {
+                Step::Keep(p) => self.pending.push(p),
+                Step::Admit(p, h) => self.admit(p, h),
+                Step::Drop => {}
+            }
+        }
+    }

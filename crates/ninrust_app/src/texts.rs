@@ -74,7 +74,7 @@ pub const WINDOW_TITLE: &str = "NinRust";
 /// About window text.
 pub const ABOUT_TEXT: &str = "Educational multi-system emulator. Offline. MIT license.";
 /// Title of the key configuration window.
-pub const KEY_SETUP_TITLE: &str = "Configure keys \u{2014} Game Boy";
+pub const KEY_SETUP_TITLE: &str = "Configure keys";
 /// Hint shown while waiting for a key press.
 pub const KEY_CAPTURE_HINT: &str = "Press a key\u{2026} (Esc to cancel)";
 /// Dialog title for opening a ROM.
@@ -93,6 +93,38 @@ pub fn gamepad_unavailable(reason: &str) -> String {
 /// Message for a ROM that was loaded.
 pub fn rom_loaded(name: &str) -> String {
     format!("Loaded \"{name}\".")
+}
+
+/// Label of the system selector in the key window.
+pub const KEY_SYSTEM_LABEL: &str = "System";
+/// Tab of player 1 in the key window.
+pub const KEY_TAB_P1: &str = "Player 1";
+/// Tab of player 2 in the key window.
+pub const KEY_TAB_P2: &str = "Player 2";
+/// Button restoring the default keys of the shown player.
+pub const KEY_DEFAULTS: &str = "Defaults";
+/// Button unbinding one key.
+pub const KEY_CLEAR: &str = "Clear";
+/// Legend of the red conflict color.
+pub const KEY_LEGEND_SAME: &str = "Red: key used twice by this player.";
+/// Legend of the yellow conflict color.
+pub const KEY_LEGEND_CROSS: &str = "Yellow: key also used by the other player.";
+/// Note shown for systems without a second player.
+pub const KEY_ONE_PLAYER_ONLY: &str = "This system has a single player.";
+
+/// Message for a key rejected because a global shortcut uses it.
+pub fn key_reserved(key: &str) -> String {
+    format!("{key} is reserved for a shortcut; pick another key.")
+}
+
+/// Message for a configuration that could not be saved.
+pub fn keys_not_saved(reason: &str) -> String {
+    format!("Could not save the keys: {reason}")
+}
+
+/// Warning for an unusable player 2 key.
+pub fn unusable_key_p2(button: &str, name: &str) -> String {
+    format!("Player 2 key \"{name}\" for {button} is not usable; left unbound.")
 }
 
 /// Warning for an unknown key name in the configuration.
@@ -167,6 +199,52 @@ pub fn replay_failed(reason: &str) -> String {
 /// Usage error: `--input` cannot be combined with `--load-state`.
 pub const INPUT_WITH_LOAD_STATE: &str =
     "--input cannot be combined with --load-state: the replay has its own start state.";
+
+/// Menu hint: network play needs a loaded game.
+pub const NET_NEED_GAME: &str = "Open a game first to host or join a network game.";
+/// Menu hint: the system has no network play.
+pub const NET_UNSUPPORTED: &str =
+    "Network play is not available for Game Boy, Game Boy Color or Game Boy Advance games.";
+/// Menu hint: the game has a single player.
+pub const NET_ONE_PLAYER: &str = "This game supports only one player.";
+/// Note in the host window.
+pub const NET_FIREWALL: &str = "Windows Firewall may ask for permission the first time you host a game. Allow access on private networks.";
+/// Message after leaving a network game.
+pub const NET_LEFT: &str = "You left the network game.";
+/// Message when lockstep starts.
+pub const NET_STARTED: &str = "Network game started.";
+/// Message after asking the guests to resynchronise.
+pub const NET_RESYNC: &str = "Resynchronising players\u{2026}";
+/// Status bar: checksums differ.
+pub const NET_DESYNC: &str = "Out of sync";
+/// Message when the emulator is not running while hosting or joining.
+pub const NET_NO_EMU: &str = "No game is running.";
+/// Message when a pending join could not load its game.
+pub const NET_ROM_FAILED: &str = "Could not open the game of that party.";
+/// Message when a chosen file is not the party's game.
+pub const NET_ROM_MISMATCH: &str =
+    "That file is not the game of this party (checksum or size differs).";
+
+/// Status bar: waiting for the listed players (1-based).
+pub fn net_waiting(players: &[u8]) -> String {
+    let list: Vec<String> = players.iter().map(u8::to_string).collect();
+    let noun = if players.len() == 1 {
+        "player"
+    } else {
+        "players"
+    };
+    format!("Waiting for {noun} {}\u{2026}", list.join(", "))
+}
+
+/// Message when a player takes a seat.
+pub fn net_joined(name: &str) -> String {
+    format!("{name} joined the game.")
+}
+
+/// Message when a player leaves.
+pub fn net_player_left(name: &str) -> String {
+    format!("{name} left the game.")
+}
 
 #[cfg(test)]
 mod tests {

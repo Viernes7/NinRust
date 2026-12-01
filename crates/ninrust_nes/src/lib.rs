@@ -20,9 +20,12 @@ pub mod bus;
 pub mod cartridge;
 pub mod cpu;
 pub mod joypad;
+pub mod joypad_fourscore;
 pub mod mapper;
 pub mod nes;
 pub mod ppu;
 pub mod region;
+#[cfg(test)]
+mod tests_fourscore;
 pub use nes::Nes;
 pub use region::Region;

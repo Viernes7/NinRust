@@ -6,29 +6,33 @@ use eframe::egui::{self, Color32, ViewportCommand};
 use ninrust_core::InputState;
 
 use super::key_setup::KeySetup;
-use super::menu_bar::{self, MenuCommand};
+use super::menu_bar::{self, MenuCommand, MenuState};
 use super::messages::Messages;
+use super::net_glue::NetUi;
 use super::pointer;
 use super::region_ui;
 use super::replay_ui::{self, ReplayFlags};
 use super::screen::Screen;
 use super::session::{Preflight, Session};
 use super::shortcuts::{self, UiAction};
+use super::start::{StartAction, StartScreen};
 use super::{dialogs, fullscreen, theme};
+use crate::config::KeySystem;
 use crate::config::RegionChoice;
 use crate::emu::{EmuCommand, EmuEvent};
 use crate::input::gamepad::Gamepads;
 use crate::input::keyboard::keyboard_state;
-use crate::input::mapping::{KeyBinding, gameboy_bindings};
 use crate::input::opposing::OpposingFilter;
+use crate::input::players::{PlayerBindings, build_bindings};
 use crate::texts;
 
 /// Main application state; owns everything the UI needs.
 pub struct NinRustApp {
     session: Session,
     screen: Screen,
+    start: StartScreen,
     messages: Messages,
-    bindings: Vec<KeyBinding>,
+    bindings: PlayerBindings,
     gamepads: Gamepads,
     last_input: InputState,
     opposing: OpposingFilter,
@@ -39,6 +43,7 @@ pub struct NinRustApp {
     focused: bool,
     replay: ReplayFlags,
     mega_drive: bool,
+    net: NetUi,
 }
 
 impl NinRustApp {
@@ -47,7 +52,7 @@ impl NinRustApp {
         theme::apply(&cc.egui_ctx);
         let mut messages = pre.messages;
         let session = Session::new(pre.paths, pre.config, &mut messages);
-        let (bindings, warnings) = gameboy_bindings(&session.config.input.gameboy);
+        let (bindings, warnings) = build_bindings(&session.config, KeySystem::Nes);
         for w in warnings {
             messages.warn(w);
         }
@@ -58,6 +63,7 @@ impl NinRustApp {
         let mut app = Self {
             session,
             screen: Screen::new(),
+            start: StartScreen::new(),
             messages,
             bindings,
             gamepads,
@@ -70,6 +76,7 @@ impl NinRustApp {
             focused: true,
             replay: ReplayFlags::default(),
             mega_drive: false,
+            net: NetUi::new(),
         };
         if let Some(path) = rom {
             app.open_rom(&cc.egui_ctx, &path);
@@ -79,8 +86,10 @@ impl NinRustApp {
 
     fn open_rom(&mut self, ctx: &egui::Context, path: &Path) {
         if self.session.open_rom(path, &mut self.messages) {
+            self.start.release();
             self.screen.invalidate();
             self.mega_drive = is_mega_drive(path);
+            self.rebuild_bindings();
             self.paused = false;
             self.replay = ReplayFlags::default();
             self.focus_paused = false;
@@ -90,6 +99,19 @@ impl NinRustApp {
             self.messages.info(texts::rom_loaded(&name));
             let title = region_ui::window_title(&name, self.session.region());
             ctx.send_viewport_cmd(ViewportCommand::Title(title));
+        }
+    }
+
+    /// Resolves the keyboard bindings of both players for the loaded system.
+    fn rebuild_bindings(&mut self) {
+        let sys = self
+            .session
+            .system()
+            .map_or(KeySystem::Nes, KeySystem::from_kind);
+        let (bindings, warnings) = build_bindings(&self.session.config, sys);
+        self.bindings = bindings;
+        for w in warnings {
+            self.messages.warn(w);
         }
     }
 
@@ -135,6 +157,9 @@ impl NinRustApp {
     }
 
     fn run_command(&mut self, ctx: &egui::Context, command: MenuCommand) {
+        if self.net.blocks(&command) {
+            return;
+        }
         match command {
             MenuCommand::OpenRom => self.pick_and_open(ctx),
             MenuCommand::Exit => ctx.send_viewport_cmd(ViewportCommand::Close),
@@ -182,7 +207,14 @@ impl NinRustApp {
                 self.session.config.audio.volume = v.clamp(0.0, 1.0);
                 self.session.control.set_volume(v);
             }
-            MenuCommand::ConfigureKeys => self.key_setup.open = true,
+            MenuCommand::ConfigureKeys => self.key_setup.open_for(self.session.system()),
+            MenuCommand::CloseGame => {
+                self.session.close_game();
+                self.screen.invalidate();
+                self.mega_drive = false;
+                ctx.send_viewport_cmd(ViewportCommand::Title(texts::WINDOW_TITLE.into()));
+            }
+            MenuCommand::Net(cmd) => self.net.run(cmd, &self.session, &mut self.messages),
             MenuCommand::About => self.show_about = true,
         }
     }
@@ -202,10 +234,8 @@ impl NinRustApp {
             ctx.input(|i| keyboard_state(i, &self.bindings))
         };
         let pad = self.gamepads.poll();
-        for button in ninrust_core::Button::ALL {
-            if pad.is_pressed(0, button) {
-                state.press(0, button);
-            }
+        for player in 0..crate::input::players::LOCAL_PLAYERS {
+            state.set_mask(player, state.mask(player) | pad.mask(player));
         }
         let frame = self.screen.frame_size();
         state.set_pointer(pointer::pointer_state(
@@ -229,7 +259,7 @@ impl NinRustApp {
         }
         self.focused = focused;
         if !focused {
-            if !self.paused {
+            if !self.paused && !self.net.active() {
                 self.session.send(EmuCommand::Pause);
                 self.focus_paused = true;
             }
@@ -255,6 +285,7 @@ impl NinRustApp {
                 EmuEvent::Notice(text) => self.messages.warn(text),
                 EmuEvent::StateSaved(s) => self.messages.info(texts::state_saved(s)),
                 EmuEvent::StateLoaded(s) => self.messages.info(texts::state_loaded(s)),
+                other if self.net.on_emu_event(&other, self.last_input.mask(0)) => {}
                 other => {
                     if self.replay.apply(&other) {
                         replay_ui::announce(&other, &mut self.messages);
@@ -267,39 +298,60 @@ impl NinRustApp {
     fn draw(&mut self, ctx: &egui::Context) {
         let fullscreen = self.session.config.video.fullscreen;
         if !fullscreen {
-            for cmd in menu_bar::show(
-                ctx,
-                &self.session.config,
-                self.paused,
-                self.session.slot(),
-                self.session.has_rom(),
-                self.replay,
-                self.session.region(),
-            ) {
+            let menu = MenuState {
+                config: &self.session.config,
+                paused: self.paused,
+                slot: self.session.slot(),
+                has_rom: self.session.has_rom(),
+                replay: self.replay,
+                region: self.session.region(),
+                net: self.net.rules(&self.session),
+            };
+            for cmd in menu_bar::show_state(ctx, &menu) {
                 self.run_command(ctx, cmd);
             }
         }
         self.messages.show(ctx);
+        if let Some(rom) = self.net.show(ctx, &mut self.session, &mut self.messages) {
+            self.open_rom(ctx, &rom);
+        }
         let smooth = self.session.config.video.smooth;
         if let Some(emu) = self.session.emu() {
             self.screen.update(ctx, emu, smooth);
         }
-        let frame = egui::Frame::NONE.fill(Color32::BLACK);
-        egui::CentralPanel::default().frame(frame).show(ctx, |ui| {
-            self.screen.show(ui, self.mega_drive);
-        });
-        if self
+        if self.session.has_rom() {
+            let frame = egui::Frame::NONE.fill(Color32::BLACK);
+            egui::CentralPanel::default().frame(frame).show(ctx, |ui| {
+                self.screen.show(ui, self.mega_drive);
+            });
+        } else {
+            self.show_start(ctx);
+        }
+        let outcome = self
             .key_setup
-            .show(ctx, &mut self.session.config.input.gameboy)
-        {
-            let (bindings, warnings) = gameboy_bindings(&self.session.config.input.gameboy);
-            self.bindings = bindings;
-            for w in warnings {
-                self.messages.warn(w);
-            }
+            .show(ctx, &mut self.session.config, &self.session.paths);
+        if let Some(e) = outcome.error {
+            self.messages.error(e);
+        }
+        if outcome.changed {
+            self.rebuild_bindings();
         }
         if self.show_about {
             self.show_about = menu_bar::about_window(ctx);
+        }
+    }
+}
+
+impl NinRustApp {
+    /// Shows the recent-games screen (no game loaded) and runs its action.
+    fn show_start(&mut self, ctx: &egui::Context) {
+        match self.start.show(ctx, &mut self.session) {
+            Some(StartAction::Open(path)) => self.open_rom(ctx, &path),
+            Some(StartAction::Remove(path)) => {
+                self.session.remove_recent(&path, &mut self.messages);
+            }
+            Some(StartAction::OpenDialog) => self.pick_and_open(ctx),
+            None => {}
         }
     }
 }
@@ -319,6 +371,7 @@ impl eframe::App for NinRustApp {
             self.run_command(ctx, command);
         }
         let dropped = ctx.input(|i| i.raw.dropped_files.first().and_then(|f| f.path.clone()));
+        let dropped = dropped.filter(|_| !self.net.active());
         if let Some(path) = dropped {
             self.open_rom(ctx, &path);
         }
@@ -330,6 +383,7 @@ impl eframe::App for NinRustApp {
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        self.net.shutdown();
         self.session.shutdown();
     }
 }

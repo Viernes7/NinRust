@@ -117,6 +117,7 @@ impl System for GameBoy {
             frame_rate: 4_194_304.0 / 70_224.0,
             sample_rate: SAMPLE_RATE,
             buttons: &BUTTONS,
+            max_players: 1,
         }
     }
 

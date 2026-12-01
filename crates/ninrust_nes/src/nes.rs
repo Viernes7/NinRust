@@ -119,7 +119,12 @@ impl System for Nes {
             frame_rate: self.region.frame_rate(),
             sample_rate: SAMPLE_RATE,
             buttons: &BUTTONS,
+            max_players: 4,
         }
+    }
+
+    fn players(&self) -> u8 {
+        if self.bus.cart().four_score() { 4 } else { 2 }
     }
 
     fn reset(&mut self) {

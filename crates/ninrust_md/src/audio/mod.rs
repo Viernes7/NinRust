@@ -5,6 +5,8 @@ mod resampler;
 #[cfg(test)]
 mod tests_audio;
 
+use ninrust_core::CoreResult;
+use ninrust_core::state_format::{StateReader, StateWriter};
 use resampler::Resampler;
 
 /// YM2612 sample rate divider (one sample every 1008 MCLK).
@@ -45,6 +47,29 @@ impl AudioMixer {
     /// Queues interleaved stereo PSG samples.
     pub fn push_psg(&mut self, samples: &[i32]) {
         self.psg.push(samples);
+    }
+
+    /// Serialises resampler phases, pending samples and the filter history.
+    pub fn save_state(&self, w: &mut StateWriter) {
+        self.ym.save_state(w);
+        self.psg.save_state(w);
+        for f in self.filter {
+            w.write_u64(f as u64);
+        }
+        resampler::write_pairs(w, &self.ym_out);
+        resampler::write_pairs(w, &self.psg_out);
+    }
+
+    /// Restores the state written by [`AudioMixer::save_state`].
+    pub fn load_state(&mut self, r: &mut StateReader) -> CoreResult<()> {
+        self.ym.load_state(r)?;
+        self.psg.load_state(r)?;
+        for f in &mut self.filter {
+            *f = r.read_u64()? as i64;
+        }
+        self.ym_out = resampler::read_pairs(r)?;
+        self.psg_out = resampler::read_pairs(r)?;
+        Ok(())
     }
 
     /// Drops all pending audio and filter history.

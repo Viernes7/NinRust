@@ -3,7 +3,7 @@
 //! Layout: D-pad and left stick move; South = A, East = B; Select, Start;
 //! left/right shoulder = L/R;
 //! West = C and North = Z (Mega Drive; the pad's South/East already map to
-//! Mega Drive B/A through the core). Only the first connected pad drives player 0.
+//! Mega Drive B/A through the core). The first two connected pads drive players 0 and 1.
 
 use gilrs::{Axis, Button as Pad, Gilrs};
 use ninrust_core::{Button, InputState};
@@ -39,36 +39,45 @@ impl Gamepads {
         self.warning.take()
     }
 
-    /// Drains pending events and reads the first connected pad (player 0).
+    /// Drains pending events and reads the first two connected pads
+    /// (connection order): the first drives player 0, the second player 1.
     pub fn poll(&mut self) -> InputState {
         let mut state = InputState::new();
         let Some(gilrs) = self.gilrs.as_mut() else {
             return state;
         };
         while gilrs.next_event().is_some() {}
-        let Some((_, pad)) = gilrs.gamepads().next() else {
-            return state;
-        };
-        let (up, down, left, right) =
-            stick_to_dpad(pad.value(Axis::LeftStickX), pad.value(Axis::LeftStickY));
-        let pairs = [
-            (Button::Up, up || pad.is_pressed(Pad::DPadUp)),
-            (Button::Down, down || pad.is_pressed(Pad::DPadDown)),
-            (Button::Left, left || pad.is_pressed(Pad::DPadLeft)),
-            (Button::Right, right || pad.is_pressed(Pad::DPadRight)),
-            (Button::A, pad.is_pressed(Pad::South)),
-            (Button::B, pad.is_pressed(Pad::East)),
-            (Button::Select, pad.is_pressed(Pad::Select)),
-            (Button::Start, pad.is_pressed(Pad::Start)),
-            (Button::L, pad.is_pressed(Pad::LeftTrigger)),
-            (Button::R, pad.is_pressed(Pad::RightTrigger)),
-            (Button::C, pad.is_pressed(Pad::West)),
-            (Button::Z, pad.is_pressed(Pad::North)),
-        ];
-        for (button, down) in pairs {
-            state.set(0, button, down);
+        let mut pads: Vec<_> = gilrs
+            .gamepads()
+            .filter(|(_, pad)| pad.is_connected())
+            .collect();
+        pads.sort_by_key(|(id, _)| usize::from(*id));
+        for (player, (_, pad)) in pads.into_iter().take(2).enumerate() {
+            read_pad(&pad, &mut state, player);
         }
         state
+    }
+}
+
+fn read_pad(pad: &gilrs::Gamepad<'_>, state: &mut InputState, player: usize) {
+    let (up, down, left, right) =
+        stick_to_dpad(pad.value(Axis::LeftStickX), pad.value(Axis::LeftStickY));
+    let pairs = [
+        (Button::Up, up || pad.is_pressed(Pad::DPadUp)),
+        (Button::Down, down || pad.is_pressed(Pad::DPadDown)),
+        (Button::Left, left || pad.is_pressed(Pad::DPadLeft)),
+        (Button::Right, right || pad.is_pressed(Pad::DPadRight)),
+        (Button::A, pad.is_pressed(Pad::South)),
+        (Button::B, pad.is_pressed(Pad::East)),
+        (Button::Select, pad.is_pressed(Pad::Select)),
+        (Button::Start, pad.is_pressed(Pad::Start)),
+        (Button::L, pad.is_pressed(Pad::LeftTrigger)),
+        (Button::R, pad.is_pressed(Pad::RightTrigger)),
+        (Button::C, pad.is_pressed(Pad::West)),
+        (Button::Z, pad.is_pressed(Pad::North)),
+    ];
+    for (button, down) in pairs {
+        state.set(player, button, down);
     }
 }
 

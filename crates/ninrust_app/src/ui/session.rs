@@ -2,68 +2,23 @@
 
 use std::path::{Path, PathBuf};
 
-use ninrust_core::System;
+use ninrust_core::{System, SystemKind};
 
 use super::messages::Messages;
 use crate::audio::{self, AudioControl, AudioOutput};
-use crate::config::{Config, RegionChoice, load_or_create, save_config};
+use crate::config::{Config, RegionChoice, save_config};
 use crate::emu::{self, EmuCommand, EmuHandle};
+use crate::recent::RecentList;
 use crate::rom::load_rom;
 use crate::rom::region::RegionInfo;
 use crate::storage::atomic::read_optional;
 use crate::storage::paths::AppPaths;
 use crate::{logging, texts};
 
-/// Sample rate assumed for the initial test pattern.
-const INITIAL_SAMPLE_RATE: u32 = 48_000;
+pub use super::preflight::{Preflight, prepare};
 
-/// Paths and configuration loaded before the window exists.
-pub struct Preflight {
-    /// Application folders.
-    pub paths: AppPaths,
-    /// Loaded (or default) configuration.
-    pub config: Config,
-    /// Problems found while loading.
-    pub messages: Messages,
-}
-
-/// Loads paths, log file and configuration; problems become messages.
-pub fn prepare() -> Preflight {
-    let mut messages = Messages::new();
-    let mut paths = match AppPaths::from_env() {
-        Ok(p) => p,
-        Err(e) => {
-            messages.error(e.to_string());
-            AppPaths::with_root(std::env::temp_dir().join(texts::APP_NAME))
-        }
-    };
-    if let Err(e) = paths.ensure_dirs() {
-        messages.error(e.to_string());
-    }
-    if let Err(e) = logging::init_file(&paths.logs_dir()) {
-        messages.error(e.to_string());
-    }
-    let config = match load_or_create(&paths.config_file()) {
-        Ok(loaded) => {
-            for w in loaded.warnings {
-                messages.warn(w);
-            }
-            loaded.config
-        }
-        Err(e) => {
-            messages.error(e.to_string());
-            Config::default()
-        }
-    };
-    if !config.paths.saves_dir.trim().is_empty() {
-        paths.set_saves_dir(PathBuf::from(&config.paths.saves_dir));
-    }
-    Preflight {
-        paths,
-        config,
-        messages,
-    }
-}
+#[path = "session_recent.rs"]
+mod recent_impl;
 
 /// Running emulation plus the services around it.
 pub struct Session {
@@ -83,12 +38,16 @@ pub struct Session {
     rom_stem: Option<String>,
     rom_path: Option<PathBuf>,
     rom_crc32: u32,
+    rom_len: u32,
+    players: (u8, u8),
     region: Option<RegionInfo>,
+    system: Option<SystemKind>,
+    recent: RecentList,
 }
 
 impl Session {
-    /// Starts the test pattern, with audio when a device is available.
-    pub fn new(paths: AppPaths, config: Config, messages: &mut Messages) -> Self {
+    /// Creates a session with no core running (the start screen is shown).
+    pub fn new(paths: AppPaths, config: Config, _messages: &mut Messages) -> Self {
         let control = AudioControl::new(config.audio.volume, config.audio.muted);
         let mut session = Self {
             paths,
@@ -102,9 +61,13 @@ impl Session {
             rom_stem: None,
             rom_path: None,
             rom_crc32: 0,
+            rom_len: 0,
+            players: (1, 1),
             region: None,
+            system: None,
+            recent: RecentList::new(),
         };
-        session.start_system(emu::test_pattern(), INITIAL_SAMPLE_RATE, None, messages);
+        session.recent = RecentList::load(&session.paths);
         session
     }
 
@@ -139,11 +102,14 @@ impl Session {
         if let Some(dir) = path.parent() {
             self.config.paths.last_rom_dir = dir.to_string_lossy().into_owned();
         }
-        let rate = system.info().sample_rate;
+        let info = system.info();
+        let (rate, kind) = (info.sample_rate, info.kind);
+        let players = (system.players(), info.max_players);
         let stem = path
             .file_stem()
             .map(|s| s.to_string_lossy().into_owned())
             .unwrap_or_else(|| "rom".to_string());
+        self.save_current_thumb();
         // The old thread must be joined (final .sav flush done) before the
         // new system reads the .sav; see `stop_then`.
         let paths = &self.paths;
@@ -157,14 +123,55 @@ impl Session {
         self.rom_stem = Some(stem);
         self.rom_path = Some(path.to_path_buf());
         self.rom_crc32 = loaded.rom.crc32();
+        self.rom_len = u32::try_from(loaded.rom.len()).unwrap_or(u32::MAX);
+        self.players = players;
         self.region = region;
+        self.system = Some(kind);
         self.slot = 0;
+        self.record_recent(path, kind, loaded.rom.name(), messages);
         true
+    }
+
+    /// Stops the running game and returns to the start screen.
+    pub fn close_game(&mut self) {
+        self.save_current_thumb();
+        if let Some(mut emu) = self.emu.take() {
+            emu.shutdown();
+        }
+        self.audio = None;
+        self.rom_name = None;
+        self.rom_stem = None;
+        self.rom_path = None;
+        self.rom_crc32 = 0;
+        self.rom_len = 0;
+        self.players = (1, 1);
+        self.region = None;
+        self.system = None;
     }
 
     /// Path of the loaded ROM, if any.
     pub fn rom_path(&self) -> Option<&Path> {
         self.rom_path.as_deref()
+    }
+
+    /// System of the loaded ROM (`None` while the test pattern runs).
+    pub fn system(&self) -> Option<SystemKind> {
+        self.system
+    }
+
+    /// CRC-32 of the loaded ROM (0 without a game).
+    pub fn rom_crc32(&self) -> u32 {
+        self.rom_crc32
+    }
+
+    /// Length in bytes of the loaded ROM (0 without a game).
+    pub fn rom_len(&self) -> u32 {
+        self.rom_len
+    }
+
+    /// Players the loaded game supports and the ceiling of its core.
+    pub fn players(&self) -> (u8, u8) {
+        self.players
     }
 
     /// Region the loaded NES game runs with (`None` for other systems or no ROM).
@@ -268,6 +275,7 @@ impl Session {
 
     /// Stops emulation and audio and saves the configuration.
     pub fn shutdown(&mut self) {
+        self.save_current_thumb();
         if let Some(mut emu) = self.emu.take() {
             emu.shutdown();
         }

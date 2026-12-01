@@ -52,6 +52,7 @@ impl System for Gba {
             frame_rate: 16_777_216.0 / FRAME_CYCLES as f64,
             sample_rate: SAMPLE_RATE,
             buttons: &BUTTONS,
+            max_players: 1,
         }
     }
 

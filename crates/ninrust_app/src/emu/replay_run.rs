@@ -29,7 +29,7 @@ impl Recorder {
     pub fn start(system: &dyn System, path: PathBuf) -> Self {
         Self {
             path,
-            replay: Replay::new(1, system.save_state()),
+            replay: Replay::new(system.players(), system.save_state()),
         }
     }
 
@@ -134,6 +134,21 @@ mod tests {
         assert_eq!(b.frame().crc32(), done.frame_crc32);
     }
 
+    #[test]
+    fn two_player_replay_round_trips() {
+        let mut replay = Replay::new(2, vec![7]);
+        let mut input = InputState::new();
+        input.press(0, Button::A);
+        input.press(1, Button::Left);
+        assert!(replay.push(input));
+        let decoded = Replay::decode(&replay.encode()).expect("decode");
+        assert_eq!(decoded.players(), 2);
+        let mut player = Player::new(decoded);
+        let got = player.next_input().expect("frame");
+        assert!(got.is_pressed(0, Button::A));
+        assert!(got.is_pressed(1, Button::Left));
+        assert!(!got.is_pressed(0, Button::Left));
+    }
     #[test]
     fn missing_file_is_error() {
         assert!(Player::open(Path::new("/nonexistent/x.rpl")).is_err());

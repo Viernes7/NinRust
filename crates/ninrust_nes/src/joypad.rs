@@ -1,8 +1,10 @@
-//! Two standard NES controllers behind $4016/$4017.
+//! Two standard NES controllers behind $4016/$4017, plus an optional Four Score.
 
 use ninrust_core::error::CoreResult;
 use ninrust_core::state_format::{StateReader, StateWriter};
 use ninrust_core::{Button, InputState};
+
+use crate::joypad_fourscore::FourScore;
 
 /// Shift-register order: bit 0 = A ... bit 7 = Right.
 const ORDER: [Button; 8] = [
@@ -23,9 +25,10 @@ pub struct Joypads {
     buttons: [u8; 2],
     shift: [u8; 2],
     reads: [u8; 2],
+    four: FourScore,
 }
 
-fn pack(input: &InputState, player: usize) -> u8 {
+pub(crate) fn pack(input: &InputState, player: usize) -> u8 {
     ORDER.iter().enumerate().fold(0, |acc, (i, b)| {
         acc | (u8::from(input.is_pressed(player, *b)) << i)
     })
@@ -40,14 +43,21 @@ impl Joypads {
     /// Updates the held buttons (players 0 and 1).
     pub fn set_input(&mut self, input: &InputState) {
         self.buttons = [pack(input, 0), pack(input, 1)];
+        self.four.set_input(input);
         if self.strobe {
             self.latch();
         }
     }
 
+    /// Plugs a Four Score into both ports (only for games that declare it).
+    pub fn set_four_score(&mut self, enabled: bool) {
+        self.four.enabled = enabled;
+    }
+
     fn latch(&mut self) {
         self.shift = self.buttons;
         self.reads = [0; 2];
+        self.four.latch();
     }
 
     /// Handles a $4016 write (bit 0 = strobe).
@@ -61,6 +71,9 @@ impl Joypads {
     /// Serial read of `port` (0 or 1): bit 0 of the result is the data bit.
     pub fn read(&mut self, port: usize) -> u8 {
         let p = port & 1;
+        if self.four.enabled && !self.strobe {
+            return self.four.read(p, self.shift[p]);
+        }
         if self.strobe {
             return self.buttons[p] & 1;
         }
@@ -80,6 +93,7 @@ impl Joypads {
             w.write_u8(self.shift[p]);
             w.write_u8(self.reads[p]);
         }
+        self.four.save_state(w);
     }
 
     /// Restores the state written by [`Joypads::save_state`].
@@ -90,6 +104,7 @@ impl Joypads {
             self.shift[p] = r.read_u8()?;
             self.reads[p] = r.read_u8()?.min(8);
         }
+        self.four.load_state(r)?;
         Ok(())
     }
 }

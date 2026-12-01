@@ -99,6 +99,16 @@ impl AppPaths {
             .join(format!("{}.{}.state", sanitize_file_stem(rom_stem), slot))
     }
 
+    /// Path of `recent.toml` (recently played games).
+    pub fn recent_file(&self) -> PathBuf {
+        self.root.join("recent.toml")
+    }
+
+    /// Folder for recent-game thumbnails.
+    pub fn thumbs_dir(&self) -> PathBuf {
+        self.root.join("thumbs")
+    }
+
     /// Folder for input replays.
     pub fn replays_dir(&self) -> PathBuf {
         self.root.join("replays")

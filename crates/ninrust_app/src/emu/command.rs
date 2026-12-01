@@ -43,6 +43,47 @@ pub enum EmuCommand {
         /// Source `.rpl` file.
         path: PathBuf,
     },
+    /// Enters lockstep: frames run only when every seat has input.
+    ///
+    /// Contract: the session starts at the frame fixed by the last
+    /// [`EmuCommand::LoadStateBytes`] (consumed by this command), or at frame 0
+    /// when none was sent. The first `delay` frames from that start use empty
+    /// input; the net layer sends `LoadStateBytes`, then `NetBegin`, then zero
+    /// inputs for the delay window and the real inputs after it.
+    NetBegin {
+        /// Input delay in frames (the first `delay` frames of the session use
+        /// empty input).
+        delay: u8,
+    },
+    /// Input of one player for one frame (lockstep).
+    NetInput {
+        /// Frame the mask applies to.
+        frame: u32,
+        /// Player index.
+        player: u8,
+        /// Button mask.
+        mask: u16,
+    },
+    /// Leaves lockstep and returns to normal running.
+    NetEnd,
+    /// Captures state and battery RAM in memory (answered by `StateCaptured`).
+    CaptureState,
+    /// Loads state and battery RAM from memory and sets the frame number.
+    ///
+    /// Sent before [`EmuCommand::NetBegin`], it fixes the first lockstep frame
+    /// (a later `NetBegin` does not reset it to 0); inputs older than `frame`
+    /// are dropped. Sent while lockstep is active, it restarts the session at
+    /// `frame`.
+    LoadStateBytes {
+        /// Frame number the state corresponds to.
+        frame: u32,
+        /// Serialized core state.
+        state: Vec<u8>,
+        /// Battery RAM, if the core has one.
+        sram: Option<Vec<u8>>,
+    },
+    /// Enables or disables writing the `.sav` file (guests: false).
+    SetBatteryWrites(bool),
     /// Terminates the emulation thread (battery RAM and an active recording
     /// are written first).
     Quit,
@@ -74,6 +115,29 @@ pub enum EmuEvent {
     PlaybackStarted {
         /// Frames in the replay.
         frames: u32,
+    },
+    /// Answer to `CaptureState`.
+    StateCaptured {
+        /// Next frame number to run.
+        frame: u32,
+        /// Serialized core state.
+        state: Vec<u8>,
+        /// Battery RAM, if any.
+        sram: Option<Vec<u8>>,
+    },
+    /// A lockstep frame was executed.
+    NetFrame {
+        /// Frame number executed.
+        frame: u32,
+        /// CRC-32 of the resulting frame buffer.
+        crc: u32,
+    },
+    /// Lockstep is waiting for inputs.
+    NetStalled {
+        /// Frame waiting to run.
+        frame: u32,
+        /// Bit per player whose input is missing.
+        missing: u8,
     },
     /// Playback reached the end of the replay (or was interrupted).
     PlaybackFinished {

@@ -5,6 +5,8 @@ mod region;
 mod sched;
 mod system;
 #[cfg(test)]
+mod tests_audio_state;
+#[cfg(test)]
 mod tests_compat;
 #[cfg(test)]
 mod tests_eeprom;
@@ -30,7 +32,7 @@ use crate::z80::Z80;
 /// Output audio sample rate in Hz.
 pub const SAMPLE_RATE: u32 = 48_000;
 /// Save-state payload version.
-pub const STATE_VERSION: u16 = 3;
+pub const STATE_VERSION: u16 = 4;
 /// MCLK cycles in one scanline.
 pub const LINE_MCLK: u32 = 3420;
 

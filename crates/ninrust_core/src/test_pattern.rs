@@ -123,6 +123,7 @@ impl System for TestPatternSystem {
             frame_rate: 59.7275,
             sample_rate: SAMPLE_RATE,
             buttons: &BUTTONS,
+            max_players: 1,
         }
     }
 
@@ -207,6 +208,13 @@ mod tests {
             sys.run_frame(&input_for(i));
         }
         sys.frame().crc32()
+    }
+
+    #[test]
+    fn one_player() {
+        let sys = TestPatternSystem::new();
+        assert_eq!(sys.info().max_players, 1);
+        assert_eq!(sys.players(), 1);
     }
 
     #[test]

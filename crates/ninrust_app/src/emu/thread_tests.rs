@@ -2,6 +2,7 @@ use super::*;
 use crate::emu::battery::fake::FakeSystem;
 use crate::emu::factory::test_pattern;
 use std::path::Path;
+use std::time::{Duration, Instant};
 
 fn number(h: &EmuHandle) -> u64 {
     h.with_frame(|f| f.number).unwrap_or(0)

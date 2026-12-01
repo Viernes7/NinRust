@@ -4,20 +4,34 @@ pub mod app;
 pub mod dialogs;
 pub mod fullscreen;
 pub mod key_setup;
+pub mod key_setup_grid;
 pub mod menu_bar;
 pub mod messages;
+pub mod net_glue;
+pub mod net_host;
+pub mod net_join;
+pub mod net_status;
 pub mod pointer;
+pub mod preflight;
 pub mod region_ui;
 pub mod replay_ui;
 pub mod screen;
 pub mod session;
 pub mod shortcuts;
+pub mod start;
+pub mod start_card;
 pub mod theme;
 
 #[cfg(test)]
 mod tests_gun_gui;
 #[cfg(test)]
+mod tests_key_setup;
+#[cfg(test)]
+mod tests_net_ui;
+#[cfg(test)]
 mod tests_pointer;
+#[cfg(test)]
+mod tests_start;
 
 use std::path::PathBuf;
 

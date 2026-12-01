@@ -2,6 +2,7 @@
 
 use eframe::egui::{self, KeyboardShortcut};
 
+use super::net_status::{NetCommand, NetRules};
 use super::region_ui;
 use super::replay_ui::ReplayFlags;
 use super::shortcuts;
@@ -52,6 +53,10 @@ pub enum MenuCommand {
     SetVolume(f32),
     /// Options > Configure keys.
     ConfigureKeys,
+    /// File > Close game.
+    CloseGame,
+    /// Multiplayer menu entry.
+    Net(NetCommand),
     /// Help > About.
     About,
 }
@@ -68,7 +73,25 @@ fn item(ui: &mut egui::Ui, label: &str, shortcut: Option<&KeyboardShortcut>) -> 
     clicked
 }
 
-/// Draws the menu bar panel and returns the chosen commands.
+/// What the menu needs to know to draw itself.
+pub struct MenuState<'a> {
+    /// Live configuration.
+    pub config: &'a Config,
+    /// The game is paused.
+    pub paused: bool,
+    /// Active state slot.
+    pub slot: u8,
+    /// A game is loaded.
+    pub has_rom: bool,
+    /// Recording / playback flags.
+    pub replay: ReplayFlags,
+    /// Region of the loaded NES game.
+    pub region: Option<RegionInfo>,
+    /// What network play allows.
+    pub net: NetRules,
+}
+
+/// Draws the menu bar of a game that is not played over the network.
 pub fn show(
     ctx: &egui::Context,
     config: &Config,
@@ -78,13 +101,49 @@ pub fn show(
     replay: ReplayFlags,
     region: Option<RegionInfo>,
 ) -> Vec<MenuCommand> {
+    let net = NetRules {
+        reset: true,
+        save_state: true,
+        close_game: has_rom,
+        ..NetRules::default()
+    };
+    let menu = MenuState {
+        config,
+        paused,
+        slot,
+        has_rom,
+        replay,
+        region,
+        net,
+    };
+    show_state(ctx, &menu)
+}
+
+/// Draws the menu bar panel and returns the chosen commands.
+pub fn show_state(ctx: &egui::Context, menu: &MenuState) -> Vec<MenuCommand> {
+    let MenuState {
+        config,
+        paused,
+        slot,
+        has_rom,
+        replay,
+        region,
+        net,
+    } = *menu;
     let mut out = Vec::new();
     egui::TopBottomPanel::top("menu_bar").show(ctx, |ui| {
         egui::MenuBar::new().ui(ui, |ui| {
             ui.menu_button("File", |ui| {
-                if item(ui, "Open ROM\u{2026}", Some(&shortcuts::OPEN_ROM)) {
-                    out.push(MenuCommand::OpenRom);
-                }
+                ui.add_enabled_ui(!net.locked, |ui| {
+                    if item(ui, "Open ROM\u{2026}", Some(&shortcuts::OPEN_ROM)) {
+                        out.push(MenuCommand::OpenRom);
+                    }
+                });
+                ui.add_enabled_ui(net.close_game, |ui| {
+                    if item(ui, "Close game", None) {
+                        out.push(MenuCommand::CloseGame);
+                    }
+                });
                 ui.separator();
                 if item(ui, "Exit", None) {
                     out.push(MenuCommand::Exit);
@@ -92,17 +151,26 @@ pub fn show(
             });
             ui.menu_button("Emulation", |ui| {
                 let label = if paused { "Resume" } else { "Pause" };
-                if item(ui, label, Some(&shortcuts::PAUSE)) {
-                    out.push(MenuCommand::TogglePause);
-                }
-                if item(ui, "Reset", Some(&shortcuts::RESET)) {
-                    out.push(MenuCommand::Reset);
-                }
+                ui.add_enabled_ui(!net.locked, |ui| {
+                    if item(ui, label, Some(&shortcuts::PAUSE)) {
+                        out.push(MenuCommand::TogglePause);
+                    }
+                });
+                ui.add_enabled_ui(net.reset, |ui| {
+                    if item(ui, "Reset", Some(&shortcuts::RESET)) {
+                        out.push(MenuCommand::Reset);
+                    }
+                });
                 ui.separator();
-                region_ui::region_menu(ui, region, &mut out);
+                ui.add_enabled_ui(!net.locked, |ui| {
+                    region_ui::region_menu(ui, region, &mut out);
+                });
             });
-            ui.menu_button("State", |ui| state_menu(ui, slot, has_rom, &mut out));
-            ui.menu_button("Replay", |ui| replay_menu(ui, has_rom, replay, &mut out));
+            ui.menu_button("State", |ui| state_menu(ui, slot, has_rom, net, &mut out));
+            ui.menu_button("Replay", |ui| {
+                replay_menu(ui, has_rom && !net.locked, replay, &mut out);
+            });
+            ui.menu_button("Multiplayer", |ui| net_menu(ui, net, &mut out));
             ui.menu_button("Options", |ui| options_menu(ui, config, &mut out));
             ui.menu_button("Help", |ui| {
                 if item(ui, "About NinRust", None) {
@@ -139,14 +207,44 @@ fn replay_menu(ui: &mut egui::Ui, has_rom: bool, replay: ReplayFlags, out: &mut 
     });
 }
 
-fn state_menu(ui: &mut egui::Ui, slot: u8, has_rom: bool, out: &mut Vec<MenuCommand>) {
+fn net_menu(ui: &mut egui::Ui, net: NetRules, out: &mut Vec<MenuCommand>) {
+    let entries = [
+        ("Host game\u{2026}", net.host, NetCommand::Host),
+        ("Join game\u{2026}", net.join, NetCommand::Join),
+        ("Leave game", net.leave, NetCommand::Leave),
+        ("Resync", net.resync, NetCommand::Resync),
+    ];
+    for (label, enabled, command) in entries {
+        ui.add_enabled_ui(enabled, |ui| {
+            if item(ui, label, None) {
+                out.push(MenuCommand::Net(command));
+            }
+        });
+    }
+    if let Some(reason) = net.reason {
+        ui.separator();
+        ui.weak(reason);
+    }
+}
+
+fn state_menu(
+    ui: &mut egui::Ui,
+    slot: u8,
+    has_rom: bool,
+    net: NetRules,
+    out: &mut Vec<MenuCommand>,
+) {
     ui.add_enabled_ui(has_rom, |ui| {
-        if item(ui, "Save state", Some(&shortcuts::SAVE_STATE)) {
-            out.push(MenuCommand::SaveState);
-        }
-        if item(ui, "Load state", Some(&shortcuts::LOAD_STATE)) {
-            out.push(MenuCommand::LoadState);
-        }
+        ui.add_enabled_ui(net.save_state, |ui| {
+            if item(ui, "Save state", Some(&shortcuts::SAVE_STATE)) {
+                out.push(MenuCommand::SaveState);
+            }
+        });
+        ui.add_enabled_ui(!net.locked, |ui| {
+            if item(ui, "Load state", Some(&shortcuts::LOAD_STATE)) {
+                out.push(MenuCommand::LoadState);
+            }
+        });
         ui.menu_button("Slot", |ui| {
             let mut chosen = slot;
             for n in 0..=9u8 {
