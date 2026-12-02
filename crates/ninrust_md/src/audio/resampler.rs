@@ -3,9 +3,15 @@
 use ninrust_core::CoreResult;
 use ninrust_core::state_format::{StateReader, StateWriter};
 
-/// Most pending input frames a loaded state may carry (a state is saved right
-/// after a drain, so a real queue holds a handful of frames).
+/// Most input frames a resampler keeps queued. The host drains every frame, so a
+/// real queue holds a handful of frames; the cap only bounds memory when nobody
+/// drains (the oldest frames are dropped).
 const MAX_QUEUE: usize = 1 << 16;
+/// Most mixed-but-unplayed frames kept per stream (a stream that runs faster than
+/// the other would otherwise lag further behind forever).
+pub const MAX_PENDING: usize = 1024;
+/// Sanity bound on a serialised list length (the data length check does the rest).
+const MAX_STORED: usize = 1 << 24;
 
 /// Fixed-point (32.32) phase accumulator resampler.
 #[derive(Debug, Clone)]
@@ -52,6 +58,16 @@ impl Resampler {
         if !input.is_empty() {
             self.active = true;
         }
+        self.trim_queue();
+    }
+
+    /// Drops the oldest queued frames beyond [`MAX_QUEUE`], keeping the phase.
+    fn trim_queue(&mut self) {
+        let excess = self.queue.len().saturating_sub(MAX_QUEUE);
+        if excess > 0 {
+            self.queue.drain(..excess);
+            self.pos = self.pos.saturating_sub((excess as u64) << 32);
+        }
     }
 
     /// Produces resampled frames into `out`, consuming input.
@@ -89,6 +105,7 @@ impl Resampler {
         // The position may legitimately run ahead of the queue (the PSG step is
         // larger than one input frame); only reject absurd values.
         self.pos = pos.min((MAX_QUEUE as u64) << 32);
+        self.trim_queue();
         Ok(())
     }
 }
@@ -105,7 +122,7 @@ pub fn write_pairs(w: &mut StateWriter, v: &[(i32, i32)]) {
 /// Reads a list written by [`write_pairs`], rejecting absurd lengths.
 pub fn read_pairs(r: &mut StateReader) -> CoreResult<Vec<(i32, i32)>> {
     let len = r.read_u32()? as usize;
-    if len > MAX_QUEUE || len.saturating_mul(8) > r.remaining() {
+    if len > MAX_STORED || len.saturating_mul(8) > r.remaining() {
         return Err(ninrust_core::CoreError::StateCorrupted(
             "Audio queue length is invalid.".to_string(),
         ));
@@ -115,4 +132,12 @@ pub fn read_pairs(r: &mut StateReader) -> CoreResult<Vec<(i32, i32)>> {
         v.push((r.read_i32()?, r.read_i32()?));
     }
     Ok(v)
+}
+
+/// Keeps only the newest `max` frames of `v`.
+pub fn keep_newest(v: &mut Vec<(i32, i32)>, max: usize) {
+    let excess = v.len().saturating_sub(max);
+    if excess > 0 {
+        v.drain(..excess);
+    }
 }

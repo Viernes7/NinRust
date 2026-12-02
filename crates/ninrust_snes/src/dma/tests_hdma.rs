@@ -83,3 +83,42 @@ fn disabled_channels_do_nothing() {
     assert_eq!(d.hdma_init(&mut bus), 0);
     assert_eq!(d.hdma_line(&mut bus), 0);
 }
+
+/// A header of `$80` (repeat flag, count 0) is a 128-line entry with ONE transfer:
+/// the 8-bit counter borrows from the repeat flag. The next header follows the
+/// single data byte (Contra III title screen: `$80 $0F` then `$01 $09` then end).
+#[test]
+fn header_0x80_is_one_transfer_for_128_lines() {
+    let mut d = Dma::new();
+    let mut bus = TestBus::new();
+    bus.mem[0x1000..0x1005].copy_from_slice(&[0x80, 0x0F, 0x01, 0x09, 0x00]);
+    setup(&mut d, 0, 0x05, 0x1000);
+    d.hdma_init(&mut bus);
+    let mut per_line = Vec::new();
+    for _ in 0..130 {
+        let before = bus.b_writes.len();
+        d.hdma_line(&mut bus);
+        per_line.push(bus.b_writes.len() - before);
+    }
+    let vals: Vec<u8> = bus.b_writes.iter().map(|w| w.1).collect();
+    assert_eq!(vals, vec![0x0F, 0x09]);
+    assert_eq!(per_line[0], 1);
+    assert!(per_line[1..128].iter().all(|&n| n == 0));
+    assert_eq!(per_line[128], 1);
+    assert_eq!(per_line[129], 0);
+}
+
+/// A repeat entry with count 1 (`$81`) is one transfer and one line.
+#[test]
+fn header_0x81_repeat_one_line() {
+    let mut d = Dma::new();
+    let mut bus = TestBus::new();
+    bus.mem[0x1000..0x1005].copy_from_slice(&[0x81, 5, 0x81, 6, 0]);
+    setup(&mut d, 0, 0x05, 0x1000);
+    d.hdma_init(&mut bus);
+    for _ in 0..3 {
+        d.hdma_line(&mut bus);
+    }
+    let vals: Vec<u8> = bus.b_writes.iter().map(|w| w.1).collect();
+    assert_eq!(vals, vec![5, 6]);
+}

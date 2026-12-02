@@ -21,27 +21,14 @@ last_rom_dir = ""
 # Each holds up/down/left/right plus the physical button names of that system
 # (NES/GB/GBC: a b select start; GBA adds l r; SNES: b a y x l r select start;
 # Genesis: a b c x y z mode start). Player 2 keys go in [input.<system>.p2]
-# and are empty by default. The legacy [input.gameboy] table below is still read
-# and, when [input.gb]/[input.gbc] are absent, copied into them.
+# and are empty by default. An old [input.gameboy] table is still read and, when
+# [input.gb]/[input.gbc] are absent, copied into them; it is never written back.
 # Example:
 # [input.nes.p2]
 # up = "I"
 # a  = "K"
 
 # Key names follow egui::Key names (e.g. "ArrowUp", "Z", "Enter").
-[input.gameboy]
-up     = "ArrowUp"
-down   = "ArrowDown"
-left   = "ArrowLeft"
-right  = "ArrowRight"
-a      = "X"
-b      = "Z"
-select = "Backspace"
-start  = "Enter"
-l      = "A"      # Left shoulder button (Game Boy Advance only)
-r      = "S"      # Right shoulder button (Game Boy Advance only)
-c      = "C"      # Button C (Mega Drive only)
-z      = "D"      # Button Z (Mega Drive only)
 
 # Per-game NES region override, keyed by the ROM's CRC-32 (8 hex digits).
 # Values: "ntsc" or "pal". Games not listed use automatic detection (header,

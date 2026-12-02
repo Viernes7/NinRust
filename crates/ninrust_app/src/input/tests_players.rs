@@ -67,3 +67,12 @@ fn shortcut_keys_are_reserved() {
     assert!(is_reserved(Key::F11));
     assert!(!is_reserved(Key::O));
 }
+
+#[test]
+fn gbc_j_tilts_left_for_player_one() {
+    let (b, warnings) = build_bindings(&Config::default(), KeySystem::Gbc);
+    assert!(warnings.is_empty(), "{warnings:?}");
+    let state = players_from(&b, &|k| k == Key::J);
+    assert!(state.is_pressed(0, Button::L));
+    assert!(!state.is_pressed(0, Button::R));
+}

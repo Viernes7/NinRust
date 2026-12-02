@@ -3,9 +3,15 @@
 use super::{Cpu, CpuBus};
 
 impl Cpu {
-    /// HALT; with IME=0 and a pending interrupt the HALT bug triggers instead.
+    /// HALT. With IME=0 and a pending interrupt the HALT bug triggers instead.
+    /// Directly after EI, IME is about to turn on: a pending interrupt is then
+    /// dispatched at once and HALT is re-executed after the handler returns,
+    /// so the return address is the HALT opcode itself (no HALT bug).
     pub(super) fn halt<B: CpuBus>(&mut self, bus: &mut B) {
-        if !self.ime && bus.pending_interrupts() != 0 {
+        let pending = bus.pending_interrupts() != 0;
+        if self.ime_pending && pending {
+            self.regs.pc = self.regs.pc.wrapping_sub(1);
+        } else if !self.ime && pending {
             self.halt_bug = true;
         } else {
             self.halted = true;

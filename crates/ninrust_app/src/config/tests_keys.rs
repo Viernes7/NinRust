@@ -1,7 +1,46 @@
 //! Tests of the per-system key tables and `[net]`.
 
+use super::keys_default::default_keymap;
 use super::*;
 use ninrust_core::{Button, SystemKind};
+
+const TILT: [(&str, Button, &str); 4] = [
+    ("tilt up", Button::X, "I"),
+    ("tilt down", Button::Y, "K"),
+    ("tilt left", Button::L, "J"),
+    ("tilt right", Button::R, "L"),
+];
+
+#[test]
+fn gbc_has_tilt_buttons_and_others_do_not() {
+    for (label, button, _) in TILT {
+        assert!(KeySystem::Gbc.buttons().contains(&(label, button)));
+        assert!(!KeySystem::Gb.buttons().iter().any(|(l, _)| *l == label));
+        assert!(!KeySystem::Nes.buttons().iter().any(|(l, _)| *l == label));
+    }
+    assert_eq!(KeySystem::Gb.buttons().len(), 8);
+}
+
+#[test]
+fn gbc_default_tilt_keys_are_unique() {
+    let map = default_keymap(KeySystem::Gbc);
+    for (label, _, key) in TILT {
+        assert_eq!(map.get(label), Some(key));
+    }
+    let mut keys: Vec<&String> = map.0.values().collect();
+    keys.sort();
+    keys.dedup();
+    assert_eq!(keys.len(), map.0.len());
+}
+
+#[test]
+fn gbc_tilt_keys_survive_toml_and_old_files_fill_them() {
+    let c = Config::default();
+    let text = toml::to_string_pretty(&c).unwrap();
+    assert_eq!(parse_config(&text).unwrap(), c);
+    let old = parse_config("[input.gbc]\na = \"Q\"\n").unwrap();
+    assert_eq!(old.keys(KeySystem::Gbc, 0).get("tilt left"), Some("J"));
+}
 
 #[test]
 fn defaults_of_all_systems_cover_every_button() {

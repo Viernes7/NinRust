@@ -2,20 +2,25 @@
 //! state only; the cartridge owns ROM/RAM storage and applies the modulo to
 //! offsets. MBC3 also exposes its real-time clock via `read_rtc`/`write_rtc`.
 
+pub mod eeprom;
+pub mod huc1;
 pub mod mbc1;
 pub mod mbc2;
 pub mod mbc3;
 pub mod mbc5;
+pub mod mbc7;
 pub mod rom_only;
 pub mod rtc;
 
 use ninrust_core::error::CoreResult;
 use ninrust_core::state_format::{StateReader, StateWriter};
 
+pub use huc1::Huc1;
 pub use mbc1::Mbc1;
 pub use mbc2::Mbc2;
 pub use mbc3::Mbc3;
 pub use mbc5::Mbc5;
+pub use mbc7::Mbc7;
 pub use rom_only::RomOnly;
 
 /// A memory bank controller.
@@ -31,6 +36,10 @@ pub enum Mbc {
     Mbc3(Mbc3),
     /// MBC5 (optionally with rumble).
     Mbc5(Mbc5),
+    /// HuC1 (RAM plus infrared mode).
+    Huc1(Huc1),
+    /// MBC7 (accelerometer and EEPROM).
+    Mbc7(Box<Mbc7>),
 }
 
 impl Mbc {
@@ -42,6 +51,8 @@ impl Mbc {
             Mbc::Mbc2(m) => m.rom_offset(addr),
             Mbc::Mbc3(m) => m.rom_offset(addr),
             Mbc::Mbc5(m) => m.rom_offset(addr),
+            Mbc::Huc1(m) => m.rom_offset(addr),
+            Mbc::Mbc7(m) => m.rom_offset(addr),
         }
     }
 
@@ -53,6 +64,8 @@ impl Mbc {
             Mbc::Mbc2(m) => m.ram_offset(addr),
             Mbc::Mbc3(m) => m.ram_offset(addr),
             Mbc::Mbc5(m) => m.ram_offset(addr),
+            Mbc::Huc1(m) => m.ram_offset(addr),
+            Mbc::Mbc7(_) => None,
         }
     }
 
@@ -64,6 +77,8 @@ impl Mbc {
             Mbc::Mbc2(m) => m.write_register(addr, value),
             Mbc::Mbc3(m) => m.write_register(addr, value),
             Mbc::Mbc5(m) => m.write_register(addr, value),
+            Mbc::Huc1(m) => m.write_register(addr, value),
+            Mbc::Mbc7(m) => m.write_register(addr, value),
         }
     }
 
@@ -75,6 +90,8 @@ impl Mbc {
             Mbc::Mbc2(m) => m.ram_enabled(),
             Mbc::Mbc3(m) => m.ram_enabled(),
             Mbc::Mbc5(m) => m.ram_enabled(),
+            Mbc::Huc1(m) => m.ram_enabled(),
+            Mbc::Mbc7(m) => m.ram_enabled(),
         }
     }
 
@@ -86,6 +103,8 @@ impl Mbc {
             Mbc::Mbc2(m) => m.save_state(w),
             Mbc::Mbc3(m) => m.save_state(w),
             Mbc::Mbc5(m) => m.save_state(w),
+            Mbc::Huc1(m) => m.save_state(w),
+            Mbc::Mbc7(m) => m.save_state(w),
         }
     }
 
@@ -97,6 +116,8 @@ impl Mbc {
             Mbc::Mbc2(m) => m.load_state(r),
             Mbc::Mbc3(m) => m.load_state(r),
             Mbc::Mbc5(m) => m.load_state(r),
+            Mbc::Huc1(m) => m.load_state(r),
+            Mbc::Mbc7(m) => m.load_state(r),
         }
     }
 
@@ -116,11 +137,36 @@ impl Mbc {
         }
     }
 
+    /// Controller I/O read at 0xA000-0xBFFF, resolved before RAM; `None` = not handled.
+    pub fn io_read(&self, addr: u16) -> Option<u8> {
+        match self {
+            Mbc::Huc1(m) => m.io_read(addr),
+            Mbc::Mbc7(m) => m.io_read(addr),
+            _ => None,
+        }
+    }
+
+    /// Controller I/O write at 0xA000-0xBFFF; returns whether it was consumed.
+    pub fn io_write(&mut self, addr: u16, value: u8) -> bool {
+        match self {
+            Mbc::Huc1(m) => m.io_write(addr, value),
+            Mbc::Mbc7(m) => m.io_write(addr, value),
+            _ => false,
+        }
+    }
+
     /// Advances the RTC by one normal-speed M-cycle (no-op without a clock).
     #[inline]
     pub fn tick_rtc(&mut self) {
         if let Mbc::Mbc3(m) = self {
             m.tick_rtc();
+        }
+    }
+
+    /// Feeds the per-frame tilt input (MBC7 only).
+    pub fn set_tilt(&mut self, input: &ninrust_core::InputState) {
+        if let Mbc::Mbc7(m) = self {
+            m.set_tilt(input);
         }
     }
 }

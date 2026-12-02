@@ -1,13 +1,19 @@
 //! I/O area (0xA10000-0xA1001F): version register and controller ports.
 
 mod justifier;
+mod multipad;
+mod multipad_db;
 mod pad;
 #[cfg(test)]
 mod tests_io;
 #[cfg(test)]
 mod tests_justifier;
+#[cfg(test)]
+mod tests_multipad;
 
 pub use justifier::{JUSTIFIER_PRODUCTS, JUSTIFIER_TITLE, Justifier, is_justifier_game};
+pub use multipad::{AdapterKind, Multipad};
+pub use multipad_db::{FOUR_WAY_PRODUCTS, adapter_for};
 pub use pad::{Pad, SIX_BUTTON_TIMEOUT_CYCLES, button};
 
 use ninrust_core::CoreResult;
@@ -23,6 +29,8 @@ pub struct Io {
     pads: [Pad; 3],
     /// Light gun on port 2 (index 1), when the game uses one.
     justifier: Option<Justifier>,
+    /// Four-player adapter on port 1, when the game uses one.
+    multipad: Option<Multipad>,
 }
 
 impl Io {
@@ -35,13 +43,46 @@ impl Io {
             version,
             pads: [Pad::new(six_button), Pad::new(false), Pad::new(false)],
             justifier: None,
+            multipad: None,
         }
     }
 
     /// Sets the pressed buttons of port 0 or 1 (other ports are ignored).
+    /// With a four-player adapter ports 2 and 3 are the extra pads.
     pub fn set_buttons(&mut self, port: usize, mask: u16) {
         if port < 2 {
             self.pads[port].buttons = mask;
+        }
+        if let Some(m) = &mut self.multipad {
+            m.set_buttons(port, mask);
+        }
+    }
+
+    /// Plugs a four-player adapter into port 1 (no-op if already present).
+    pub fn attach_multipad(&mut self, kind: AdapterKind) {
+        if self.multipad.is_none() {
+            self.multipad = Some(Multipad::new(kind));
+        }
+    }
+
+    /// The four-player adapter, if connected.
+    pub fn multipad(&self) -> Option<&Multipad> {
+        self.multipad.as_ref()
+    }
+
+    /// Serialises the adapter; writes nothing when there is none, so games
+    /// without one keep the exact previous format.
+    pub fn save_multipad_state(&self, w: &mut StateWriter) {
+        if let Some(m) = &self.multipad {
+            m.save_state(w);
+        }
+    }
+
+    /// Restores the adapter if the state carries one (older states do not).
+    pub fn load_multipad_state(&mut self, r: &mut StateReader) -> CoreResult<()> {
+        match &mut self.multipad {
+            Some(m) if r.remaining() > 0 => m.load_state(r),
+            _ => Ok(()),
         }
     }
 
@@ -89,10 +130,29 @@ impl Io {
         Ok(())
     }
 
+    fn read_multipad(&self, port: usize) -> u8 {
+        let p = &self.pads[port];
+        self.multipad.as_ref().map_or(0, |m| {
+            if port == 0 {
+                m.read_port1(p.data, p.read_ctrl())
+            } else {
+                m.read_port2(p.data, p.read_ctrl())
+            }
+        })
+    }
+
     /// Reads a byte at offset 0..=0x1F inside the I/O area.
     pub fn read(&self, offset: u32) -> u8 {
         match offset & 0x1F {
             0x01 => self.version,
+            0x03 if self.multipad.is_some() => self.read_multipad(0),
+            0x05 if self
+                .multipad
+                .as_ref()
+                .is_some_and(|m| m.kind() == AdapterKind::FourWayPlay) =>
+            {
+                self.read_multipad(1)
+            }
             0x05 if self.justifier.is_some() => self.read_justifier(),
             o @ (0x03 | 0x05 | 0x07) => self.pads[(o as usize - 3) / 2].read_data(),
             o @ (0x09 | 0x0B | 0x0D) => self.pads[(o as usize - 9) / 2].read_ctrl(),
@@ -105,7 +165,16 @@ impl Io {
         match offset & 0x1F {
             o @ (0x03 | 0x05 | 0x07) => self.pads[(o as usize - 3) / 2].write_data(value),
             o @ (0x09 | 0x0B | 0x0D) => self.pads[(o as usize - 9) / 2].write_ctrl(value),
-            _ => {}
+            _ => return,
+        }
+        self.sync_multipad();
+    }
+
+    fn sync_multipad(&mut self) {
+        if let Some(m) = &mut self.multipad {
+            let (a, b) = (&self.pads[0], &self.pads[1]);
+            m.write_port1(a.data, a.read_ctrl());
+            m.write_port2(b.data, b.read_ctrl());
         }
     }
 

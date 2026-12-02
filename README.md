@@ -44,4 +44,4 @@ Freely distributable test ROMs go in `test_roms\` (ignored by Git).
 
 ## License
 
-MIT
+MIT. See [LICENSE](LICENSE).

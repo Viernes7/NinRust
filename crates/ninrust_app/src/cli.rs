@@ -30,6 +30,12 @@ pub struct HeadlessOptions {
     pub save_state: Option<PathBuf>,
     /// NES video region (`auto` detects it from the header and file name).
     pub region: RegionChoice,
+    /// Frame numbers (1-based, ascending) whose image is dumped into `dump_dir`.
+    pub dump_at: Vec<u64>,
+    /// Folder receiving the `f<NNNNN>.ppm` images of `--dump-at`.
+    pub dump_dir: Option<PathBuf>,
+    /// Period in frames of the automatic Start press (player 0).
+    pub press_start: Option<u64>,
 }
 
 impl Default for HeadlessOptions {
@@ -45,12 +51,16 @@ impl Default for HeadlessOptions {
             load_state: None,
             save_state: None,
             region: RegionChoice::Auto,
+            dump_at: Vec::new(),
+            dump_dir: None,
+            press_start: None,
         }
     }
 }
 
 /// Action requested on the command line.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[allow(clippy::large_enum_variant)]
 pub enum Command {
     /// Open the graphical interface, optionally with a ROM.
     Gui {
@@ -81,6 +91,19 @@ fn value(it: &mut std::vec::IntoIter<OsString>, flag: &str) -> AppResult<PathBuf
         Some(v) => Ok(PathBuf::from(v)),
         None => usage_err(texts::missing_value(flag)),
     }
+}
+
+fn parse_frame_list(raw: &str) -> AppResult<Vec<u64>> {
+    let mut list = Vec::new();
+    for part in raw.split(',') {
+        match part.trim().parse::<u64>() {
+            Ok(n) if n > 0 => list.push(n),
+            _ => return usage_err(texts::bad_number("--dump-at", part)),
+        }
+    }
+    list.sort_unstable();
+    list.dedup();
+    Ok(list)
 }
 
 /// Parses the arguments (without the program name).
@@ -155,6 +178,25 @@ where
                     .ok_or_else(|| AppError::Usage(texts::bad_region(&raw)))?;
                 headless_flag.get_or_insert("--region");
             }
+            "--dump-at" => {
+                let raw = value(&mut it, "--dump-at")?;
+                let raw = raw.to_string_lossy().into_owned();
+                opts.dump_at = parse_frame_list(&raw)?;
+                headless_flag.get_or_insert("--dump-at");
+            }
+            "--dump-dir" => {
+                opts.dump_dir = Some(value(&mut it, "--dump-dir")?);
+                headless_flag.get_or_insert("--dump-dir");
+            }
+            "--press-start" => {
+                let raw = value(&mut it, "--press-start")?;
+                let raw = raw.to_string_lossy().into_owned();
+                match raw.parse::<u64>() {
+                    Ok(n) if n > 0 => opts.press_start = Some(n),
+                    _ => return usage_err(texts::bad_number("--press-start", &raw)),
+                }
+                headless_flag.get_or_insert("--press-start");
+            }
             s if s.starts_with('-') && s.len() > 1 => return usage_err(texts::unknown_flag(s)),
             _ => {
                 if positional.is_some() {
@@ -176,6 +218,17 @@ where
         if opts.input.is_some() && opts.load_state.is_some() {
             return usage_err(texts::INPUT_WITH_LOAD_STATE.into());
         }
+        if opts.press_start.is_some() && opts.input.is_some() {
+            return usage_err(texts::PRESS_START_WITH_INPUT.into());
+        }
+        if opts.dump_at.is_empty() != opts.dump_dir.is_none() {
+            return usage_err(texts::DUMP_AT_NEEDS_DIR.into());
+        }
+        if !opts.frames_explicit {
+            if let Some(&last) = opts.dump_at.last() {
+                opts.frames = last;
+            }
+        }
         opts.rom = positional;
         return Ok(Command::Headless(opts));
     }
@@ -186,107 +239,5 @@ where
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn p(args: &[&str]) -> AppResult<Command> {
-        parse(args.iter().copied())
-    }
-
-    fn is_usage(r: AppResult<Command>) -> bool {
-        matches!(r, Err(AppError::Usage(_)))
-    }
-
-    #[test]
-    fn gui_variants() {
-        assert_eq!(p(&[]).unwrap(), Command::Gui { rom: None });
-        assert_eq!(
-            p(&["a.gb"]).unwrap(),
-            Command::Gui {
-                rom: Some("a.gb".into())
-            }
-        );
-    }
-
-    #[test]
-    fn headless_options() {
-        let c = p(&["--headless", "--frames", "10", "--print-hash"]).unwrap();
-        let expected = HeadlessOptions {
-            frames: 10,
-            frames_explicit: true,
-            print_hash: true,
-            ..HeadlessOptions::default()
-        };
-        assert_eq!(c, Command::Headless(expected));
-    }
-
-    #[test]
-    fn state_flags() {
-        let c = p(&["--headless", "--load-state", "a.st", "--save-state", "b.st"]).unwrap();
-        let expected = HeadlessOptions {
-            load_state: Some("a.st".into()),
-            save_state: Some("b.st".into()),
-            ..HeadlessOptions::default()
-        };
-        assert_eq!(c, Command::Headless(expected));
-        assert!(is_usage(p(&["--load-state", "a.st"])));
-        assert!(is_usage(p(&["--save-state", "a.st"])));
-        assert!(is_usage(p(&["--headless", "--save-state"])));
-    }
-
-    #[test]
-    fn region_flag() {
-        let Command::Headless(o) = p(&["--headless", "--region", "PAL"]).unwrap() else {
-            panic!("headless expected");
-        };
-        assert_eq!(o.region, RegionChoice::Pal);
-        assert!(is_usage(p(&["--headless", "--region", "secam"])));
-        assert!(is_usage(p(&["--region", "pal"])));
-        assert!(is_usage(p(&["--headless", "--region"])));
-    }
-
-    #[test]
-    fn input_flag_keeps_frames_implicit() {
-        let Command::Headless(o) = p(&["--headless", "--input", "r.nrr"]).unwrap() else {
-            panic!("headless expected");
-        };
-        assert!(!o.frames_explicit && o.input.is_some());
-    }
-
-    #[test]
-    fn usage_errors() {
-        assert!(is_usage(p(&["--headless", "--frames", "0"])));
-        assert!(is_usage(p(&[
-            "--headless",
-            "--input",
-            "a",
-            "--load-state",
-            "b"
-        ])));
-        assert!(is_usage(p(&[
-            "--headless",
-            "--load-state",
-            "b",
-            "--input",
-            "a"
-        ])));
-        assert!(is_usage(p(&["--headless", "--frames", "abc"])));
-        assert!(is_usage(p(&["--headless", "--frames"])));
-        assert!(is_usage(p(&["--bogus"])));
-        assert!(is_usage(p(&["--print-hash"])));
-        assert!(is_usage(p(&["a.gb", "b.gb"])));
-        assert!(is_usage(p(&["--inspect"])));
-        assert!(is_usage(p(&["--inspect", "d", "--headless"])));
-    }
-
-    #[test]
-    fn simple_commands() {
-        assert_eq!(p(&["--help"]).unwrap(), Command::Help);
-        assert_eq!(p(&["-V"]).unwrap(), Command::Version);
-        assert_eq!(
-            p(&["--inspect", "d"]).unwrap(),
-            Command::Inspect("d".into())
-        );
-        assert!(usage().contains("--headless"));
-    }
-}
+#[path = "tests_cli.rs"]
+mod tests;

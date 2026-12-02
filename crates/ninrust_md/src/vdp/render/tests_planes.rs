@@ -71,7 +71,7 @@ fn window_replaces_plane_a() {
     assert_eq!(o[31], rgb(&m, 1));
     assert_eq!(o[32], rgb(&m, 2));
     r.0[17] = 0;
-    r.0[18] = 1; // lines above cell row 2
+    r.0[18] = 2; // lines above cell row 2 (units of 1 cell)
     assert_eq!(render(&r, &m, 0)[0], rgb(&m, 2));
     assert_eq!(render(&r, &m, 16)[0], rgb(&m, 0));
 }

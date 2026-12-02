@@ -40,7 +40,15 @@ OPTIONS:
         --serial-out <file>  Write serial output bytes (headless only)
         --load-state <file>  Load a save state before running (headless only)
         --save-state <file>  Write a save state after running (headless only)
-        --region <r>         NES region: auto (default), ntsc or pal (headless only)";
+        --region <r>         NES region: auto (default), ntsc or pal (headless only)
+        --dump-at <list>     Comma-separated frame numbers to dump as PPM (needs --dump-dir)
+        --dump-dir <dir>     Folder for the f<NNNNN>.ppm images of --dump-at
+        --press-start <n>    Press Start for 6 frames every n frames (not with --input)";
+
+/// Usage error: `--press-start` conflicts with a replay.
+pub const PRESS_START_WITH_INPUT: &str = "--press-start cannot be combined with --input.";
+/// Usage error: `--dump-at` and `--dump-dir` go together.
+pub const DUMP_AT_NEEDS_DIR: &str = "--dump-at and --dump-dir must be used together.";
 
 /// Usage error for an unknown flag.
 pub fn unknown_flag(flag: &str) -> String {

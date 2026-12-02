@@ -155,13 +155,18 @@ impl VdpRegs {
     }
 
     /// Window horizontal split in cells and whether the window is on the right.
+    ///
+    /// Register 17 (WHP) is expressed in units of 2 cells (16 pixels).
     pub fn window_h(&self) -> (u32, bool) {
         (u32::from(self.0[17] & 0x1F) * 2, self.bit(17, 7))
     }
 
     /// Window vertical split in cells and whether the window is at the bottom.
+    ///
+    /// Unlike register 17, register 18 (WVP) is expressed in units of a single
+    /// cell (8 lines), so its 5-bit value is the cell count with no scaling.
     pub fn window_v(&self) -> (u32, bool) {
-        (u32::from(self.0[18] & 0x1F) * 2, self.bit(18, 7))
+        (u32::from(self.0[18] & 0x1F), self.bit(18, 7))
     }
 
     /// DMA length in words (0 means 0x10000).

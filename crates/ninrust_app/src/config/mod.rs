@@ -9,7 +9,7 @@ pub mod region;
 pub mod storage;
 
 pub use keys::{KeyMap, KeySystem, SystemKeys};
-pub use model::{AudioConfig, Config, GameBoyKeys, InputConfig, PathsConfig, VideoConfig};
+pub use model::{AudioConfig, Config, InputConfig, PathsConfig, VideoConfig};
 pub use net_cfg::NetConfig;
 pub use region::RegionChoice;
 pub use storage::save_now;

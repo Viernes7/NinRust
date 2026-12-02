@@ -21,6 +21,21 @@ const CYCLES_PER_TICK: u32 = 16;
 /// Initial LFSR value (only the highest bit set).
 const LFSR_RESET: u16 = 0x8000;
 
+/// Instrumentation counter that never takes part in state comparisons.
+#[cfg(test)]
+#[derive(Debug, Clone, Default)]
+struct TestCounter(u64);
+
+#[cfg(test)]
+impl PartialEq for TestCounter {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+#[cfg(test)]
+impl Eq for TestCounter {}
+
 /// SN76489 programmable sound generator.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Psg {
@@ -46,6 +61,9 @@ pub struct Psg {
     cycle_acc: u32,
     /// Generated samples (interleaved stereo) not yet drained.
     samples: Vec<i32>,
+    /// Total Z80 cycles ever delivered to `clock` (test instrumentation).
+    #[cfg(test)]
+    clocked_total: TestCounter,
 }
 
 impl Default for Psg {
@@ -69,6 +87,8 @@ impl Psg {
             lfsr: LFSR_RESET,
             cycle_acc: 0,
             samples: Vec::new(),
+            #[cfg(test)]
+            clocked_total: TestCounter::default(),
         }
     }
 
@@ -105,6 +125,10 @@ impl Psg {
 
     /// Advances the chip by `z80_cycles` Z80 cycles, generating samples.
     pub fn clock(&mut self, z80_cycles: u32) {
+        #[cfg(test)]
+        {
+            self.clocked_total.0 += u64::from(z80_cycles);
+        }
         self.cycle_acc = self.cycle_acc.wrapping_add(z80_cycles);
         while self.cycle_acc >= CYCLES_PER_TICK {
             self.cycle_acc -= CYCLES_PER_TICK;
@@ -113,6 +137,12 @@ impl Psg {
             self.samples.push(s);
             self.samples.push(s);
         }
+    }
+
+    /// Total Z80 cycles delivered to the chip since it was created (tests only).
+    #[cfg(test)]
+    pub(crate) fn clocked_total(&self) -> u64 {
+        self.clocked_total.0
     }
 
     /// Appends the pending interleaved stereo samples to `out` and clears them.

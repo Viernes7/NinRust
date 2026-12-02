@@ -25,7 +25,9 @@ impl MegaDrive {
         let ev = self.bus.begin_line();
         self.bus.set_z80_int(ev.z80_int);
         self.bus.update_light_gun();
-        self.synced = 0;
+        // Z80/PSG time is kept on the 68000's own timeline: whatever the previous
+        // line overshot (already given to them) is carried here, exactly once.
+        self.synced = self.synced.saturating_sub(LINE_MCLK);
         self.m68k_credit = self.m68k_credit.saturating_add(LINE_MCLK as i32);
         while self.m68k_credit > 0 {
             let cycles = self.m68k.step(&mut self.bus).max(1);
@@ -39,15 +41,24 @@ impl MegaDrive {
             self.m68k_credit = self
                 .m68k_credit
                 .saturating_sub(spent.saturating_mul(M68K_DIV) as i32);
-            let pos = self.bus.mclk_in_line();
+            let pos = self.timeline_pos();
             if pos.saturating_sub(self.synced) >= SLICE_MCLK {
                 self.sync_to(pos);
             }
         }
-        let end = self.bus.mclk_in_line().max(LINE_MCLK);
-        self.sync_to(end);
+        // The 68000 ended at or past the nominal end of the line: catch up to
+        // where it really is, and let `run_line` carry the excess forward.
+        self.sync_to(self.timeline_pos());
         self.drain_chips();
         ev.frame_done
+    }
+
+    /// 68000 position (MCLK) on the nominal line timeline used by Z80 and PSG.
+    ///
+    /// At the start of a line it equals the overshoot of the previous line,
+    /// and it grows by every executed cycle, so the sum over lines is exact.
+    fn timeline_pos(&self) -> u32 {
+        (LINE_MCLK as i32).saturating_sub(self.m68k_credit).max(0) as u32
     }
 
     /// Catches the Z80 and the PSG up to line position `pos` (MCLK).

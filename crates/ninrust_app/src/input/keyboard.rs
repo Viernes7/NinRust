@@ -46,13 +46,28 @@ pub fn state_from(bindings: &[KeyBinding], is_down: &dyn Fn(Key) -> bool) -> Inp
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::input::mapping::{default_gameboy_keys, gameboy_bindings};
     use ninrust_core::Button;
+
+    fn bindings() -> Vec<KeyBinding> {
+        vec![
+            KeyBinding {
+                button: Button::A,
+                key: Key::X,
+            },
+            KeyBinding {
+                button: Button::Left,
+                key: Key::ArrowLeft,
+            },
+            KeyBinding {
+                button: Button::B,
+                key: Key::Z,
+            },
+        ]
+    }
 
     #[test]
     fn held_keys_press_buttons() {
-        let (bindings, _) = gameboy_bindings(&default_gameboy_keys());
-        let state = state_from(&bindings, &|k| matches!(k, Key::X | Key::ArrowLeft));
+        let state = state_from(&bindings(), &|k| matches!(k, Key::X | Key::ArrowLeft));
         assert!(state.is_pressed(0, Button::A));
         assert!(state.is_pressed(0, Button::Left));
         assert!(!state.is_pressed(0, Button::B));
@@ -61,7 +76,6 @@ mod tests {
 
     #[test]
     fn nothing_held_is_empty() {
-        let (bindings, _) = gameboy_bindings(&default_gameboy_keys());
-        assert_eq!(state_from(&bindings, &|_| false), InputState::new());
+        assert_eq!(state_from(&bindings(), &|_| false), InputState::new());
     }
 }

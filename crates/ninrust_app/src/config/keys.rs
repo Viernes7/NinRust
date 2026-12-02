@@ -54,6 +54,17 @@ static NES_GB: [(&str, Button); 8] = pad([
     ("select", Button::Select),
     ("start", Button::Start),
 ]);
+// The Game Boy Color table adds the MBC7 tilt keys, read by the core as X/Y/L/R.
+static GBC: [(&str, Button); 12] = pad([
+    ("a", Button::A),
+    ("b", Button::B),
+    ("select", Button::Select),
+    ("start", Button::Start),
+    ("tilt up", Button::X),
+    ("tilt down", Button::Y),
+    ("tilt left", Button::L),
+    ("tilt right", Button::R),
+]);
 static GBA: [(&str, Button); 10] = pad([
     ("a", Button::A),
     ("b", Button::B),
@@ -123,7 +134,8 @@ impl KeySystem {
     /// Physical button labels in display order and the core button each drives.
     pub fn buttons(self) -> &'static [(&'static str, Button)] {
         match self {
-            Self::Nes | Self::Gb | Self::Gbc => &NES_GB,
+            Self::Nes | Self::Gb => &NES_GB,
+            Self::Gbc => &GBC,
             Self::Gba => &GBA,
             Self::Snes => &SNES,
             Self::Genesis => &GENESIS,

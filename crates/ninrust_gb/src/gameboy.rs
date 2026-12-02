@@ -135,6 +135,7 @@ impl System for GameBoy {
 
     fn run_frame(&mut self, input: &InputState) {
         self.bus.set_input(input);
+        self.bus.cartridge_mut().set_tilt(input);
         let start = self.bus.video_cycles();
         loop {
             self.cpu.step(&mut self.bus);

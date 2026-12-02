@@ -81,3 +81,43 @@ fn donkey_kong_country_shows_its_intro() {
     }
     assert!(shown > 100, "only {shown} non-black frames in 600");
 }
+
+/// Number of frame rows that contain at least one non-black pixel.
+fn non_black_rows(snes: &Snes) -> usize {
+    let frame = snes.frame();
+    let stride = frame.width() as usize * 4;
+    frame
+        .pixels()
+        .chunks(stride)
+        .filter(|row| row.chunks(4).any(|p| p[..3] != [0, 0, 0]))
+        .count()
+}
+
+/// Contra III's title uses two HDMA channels (BGMODE and TM) whose first entry has
+/// the header `$80` (repeat flag with count 0 = 128 lines, one transfer). Keeping the
+/// repeat flag through the counter decrement made BGMODE and TM read 128 table bytes
+/// as per-line values, so only a few scanlines of the logo were drawn. The title
+/// (logo, menu and licence text) must fill most of the picture. Frame 3700 is the
+/// stable title screen, reached without pressing any button.
+#[test]
+#[ignore]
+fn contra3_title_screen_is_complete() {
+    let Some(rom) = load("Contra III - The Alien Wars (USA).zip") else {
+        println!("Contra III: missing, skipped");
+        return;
+    };
+    let mut snes = Snes::from_bytes(&rom).expect("load");
+    let mut audio = Vec::new();
+    for _ in 0..3700 {
+        snes.run_frame(&InputState::new());
+        audio.clear();
+        snes.drain_audio(&mut audio);
+    }
+    let rows = non_black_rows(&snes);
+    assert!(
+        rows > 120,
+        "only {rows} rows with content (broken title: 26)"
+    );
+    // Checked visually: logo, four menu entries and the Konami licence line.
+    assert_eq!(snes.frame().crc32(), 0x8108_e44c);
+}

@@ -84,6 +84,7 @@ pub fn save_now(config: &Config, paths: &AppPaths) -> AppResult<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::config::KeySystem;
 
     fn dir(name: &str) -> PathBuf {
         let d = std::env::temp_dir()
@@ -132,16 +133,9 @@ mod tests {
         c.audio.latency_ms = 5;
         assert_eq!(c.sanitize().len(), 1);
         assert_eq!(c.audio.latency_ms, 20);
-        c.input.gameboy.a = " ".to_string();
+        c.input.gb.p1.0.insert("a".to_string(), " ".to_string());
         assert_eq!(c.sanitize().len(), 1);
-        assert_eq!(c.input.gameboy.a, "X");
-        c.input.gameboy.l = String::new();
-        c.input.gameboy.r = " ".to_string();
-        assert_eq!(c.sanitize().len(), 2);
-        assert_eq!(
-            (c.input.gameboy.l.as_str(), c.input.gameboy.r.as_str()),
-            ("A", "S")
-        );
+        assert_eq!(c.keys(KeySystem::Gb, 0).get("a"), Some("X"));
     }
 
     #[test]
@@ -156,11 +150,10 @@ a = \"Q\"
         .unwrap();
         let loaded = load_or_create(&path).unwrap();
         assert!(loaded.warnings.is_empty());
-        assert_eq!(loaded.config.input.gameboy.a, "Q");
-        assert_eq!(loaded.config.input.gameboy.l, "A");
-        assert_eq!(loaded.config.input.gameboy.r, "S");
-        assert_eq!(loaded.config.input.gameboy.c, "C");
-        assert_eq!(loaded.config.input.gameboy.z, "D");
+        for sys in [KeySystem::Gb, KeySystem::Gbc] {
+            assert_eq!(loaded.config.keys(sys, 0).get("a"), Some("Q"));
+            assert_eq!(loaded.config.keys(sys, 0).get("start"), Some("Enter"));
+        }
     }
 
     #[test]
@@ -205,9 +198,11 @@ a = \"Q\"
         c.video.scale = 6;
         c.audio.muted = true;
         c.paths.saves_dir = "C:\\Saves".to_string();
-        c.input.gameboy.start = "Space".to_string();
-        c.input.gameboy.l = "Q".to_string();
-        c.input.gameboy.r = "W".to_string();
+        c.input
+            .gb
+            .p1
+            .0
+            .insert("start".to_string(), "Space".to_string());
         save_config(&path, &c).unwrap();
         let loaded = load_or_create(&path).unwrap();
         assert!(loaded.warnings.is_empty());

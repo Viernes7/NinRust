@@ -11,7 +11,9 @@ fn gameboy_table_migrates_to_gb_and_gbc() {
     }
     assert_eq!(c.keys(KeySystem::Nes, 0).get("a"), Some("X"));
     assert_eq!(c.keys(KeySystem::Gba, 0).get("a"), Some("X"));
-    assert_eq!(c.input.gameboy.a, "Q");
+    assert_eq!(c.keys(KeySystem::Gb, 0).get("up"), Some("ArrowUp"));
+    let text = toml::to_string_pretty(&c).unwrap();
+    assert!(!text.contains("gameboy"));
 }
 
 #[test]

@@ -18,6 +18,8 @@ mod tests_gun_hold;
 mod tests_mapper;
 #[cfg(test)]
 mod tests_md;
+#[cfg(test)]
+mod tests_sched;
 
 pub use region::MdRegion;
 

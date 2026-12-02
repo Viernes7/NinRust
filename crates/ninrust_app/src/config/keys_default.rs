@@ -25,7 +25,17 @@ fn build(pairs: &[(&str, &str)]) -> KeyMap {
 /// Default player 1 keys of a system.
 pub fn default_keymap(sys: KeySystem) -> KeyMap {
     match sys {
-        KeySystem::Nes | KeySystem::Gb | KeySystem::Gbc => build(&BASE),
+        KeySystem::Nes | KeySystem::Gb => build(&BASE),
+        KeySystem::Gbc => {
+            let mut p: Vec<(&str, &str)> = BASE.to_vec();
+            p.extend([
+                ("tilt up", "I"),
+                ("tilt down", "K"),
+                ("tilt left", "J"),
+                ("tilt right", "L"),
+            ]);
+            build(&p)
+        }
         KeySystem::Gba => {
             let mut p: Vec<(&str, &str)> = BASE.to_vec();
             p.extend([("l", "A"), ("r", "S")]);

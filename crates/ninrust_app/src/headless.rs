@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use ninrust_core::{InputState, Replay, System, TestPatternSystem};
+use ninrust_core::{Button, InputState, Replay, System, TestPatternSystem};
 
 use crate::cli::HeadlessOptions;
 use crate::error::{AppError, AppResult};
@@ -20,6 +20,9 @@ pub struct HeadlessReport {
     /// Total serial bytes produced.
     pub serial_bytes: usize,
 }
+
+/// Frames Start stays pressed on each `--press-start` pulse.
+const START_HOLD_FRAMES: u64 = 6;
 
 fn write_file(path: &Path, data: &[u8]) -> AppResult<()> {
     std::fs::write(path, data).map_err(|e| AppError::io(path, e))
@@ -48,16 +51,32 @@ pub fn run_system(system: &mut dyn System, opts: &HeadlessOptions) -> AppResult<
     let mut audio: Vec<i16> = Vec::new();
     let mut serial: Vec<u8> = Vec::new();
     let mut audio_samples: u64 = 0;
+    if let Some(dir) = &opts.dump_dir {
+        std::fs::create_dir_all(dir).map_err(|e| AppError::io(dir, e))?;
+    }
     for i in 0..frames {
-        let input = replay
+        let mut input = replay
             .as_ref()
             .and_then(|r| r.frame(i as usize))
             .unwrap_or(empty);
+        if let Some(period) = opts.press_start {
+            if i >= period && i % period < START_HOLD_FRAMES {
+                input.set_mask(0, input.mask(0) | Button::Start.bit());
+            }
+        }
         system.run_frame(&input);
         audio.clear();
         system.drain_audio(&mut audio);
         audio_samples += audio.len() as u64;
         system.drain_serial(&mut serial);
+        if let Some(dir) = &opts.dump_dir {
+            if opts.dump_at.contains(&(i + 1)) {
+                write_file(
+                    &dir.join(format!("f{:05}.ppm", i + 1)),
+                    &system.frame().to_ppm(),
+                )?;
+            }
+        }
     }
     if let Some(path) = &opts.save_state {
         write_atomic(path, &system.save_state())?;
@@ -232,6 +251,27 @@ mod tests {
             ..opts(1)
         };
         assert!(run(&o).is_err());
+    }
+
+    #[test]
+    fn dump_at_writes_expected_ppm_files() {
+        let dir = std::env::temp_dir().join(format!("ninrust-dump-{}", std::process::id()));
+        let rom = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../test_roms/gb/dmg-acid2.gb");
+        let o = HeadlessOptions {
+            rom: Some(rom),
+            dump_at: vec![2, 5],
+            dump_dir: Some(dir.clone()),
+            press_start: Some(2),
+            ..opts(5)
+        };
+        run(&o).unwrap();
+        for name in ["f00002.ppm", "f00005.ppm"] {
+            let data = std::fs::read(dir.join(name)).unwrap();
+            assert!(data.starts_with(b"P6\n160 144\n255\n"));
+        }
+        assert!(!dir.join("f00003.ppm").exists());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

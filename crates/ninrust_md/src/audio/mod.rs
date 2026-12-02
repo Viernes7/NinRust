@@ -7,7 +7,7 @@ mod tests_audio;
 
 use ninrust_core::CoreResult;
 use ninrust_core::state_format::{StateReader, StateWriter};
-use resampler::Resampler;
+use resampler::{MAX_PENDING, Resampler, keep_newest};
 
 /// YM2612 sample rate divider (one sample every 1008 MCLK).
 const YM_DIVIDER: u32 = 1008;
@@ -69,6 +69,8 @@ impl AudioMixer {
         }
         self.ym_out = resampler::read_pairs(r)?;
         self.psg_out = resampler::read_pairs(r)?;
+        // States written before the surplus was bounded may carry a long backlog.
+        self.trim_pending();
         Ok(())
     }
 
@@ -101,6 +103,14 @@ impl AudioMixer {
         }
         self.ym_out.drain(..n.min(self.ym_out.len()));
         self.psg_out.drain(..n.min(self.psg_out.len()));
+        self.trim_pending();
+    }
+
+    /// Bounds the stream that runs ahead of the other (keeps only the newest frames),
+    /// so the backlog (and the state size) never grows without limit.
+    fn trim_pending(&mut self) {
+        keep_newest(&mut self.ym_out, MAX_PENDING);
+        keep_newest(&mut self.psg_out, MAX_PENDING);
     }
 
     fn lowpass(&mut self, ch: usize, x: i64) -> i16 {

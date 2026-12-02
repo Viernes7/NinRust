@@ -14,6 +14,8 @@ mod tests_planes;
 mod tests_sprites;
 #[cfg(test)]
 mod tests_util;
+#[cfg(test)]
+mod tests_window;
 
 use super::color::{Shade, cram_to_rgb};
 use super::{VdpMemory, VdpRegs};

@@ -123,6 +123,29 @@ fn halt_bug_repeats_next_byte() {
 }
 
 #[test]
+fn ei_halt_with_pending_interrupt_returns_to_halt() {
+    // EI; HALT; INC A with VBlank already pending: no HALT bug, the handler
+    // runs and returns to the HALT opcode, which then halts normally.
+    let (mut cpu, mut bus) = setup(&[0xFB, 0x76, 0x3C]);
+    bus.mem[0x40] = 0xD9;
+    bus.ie = 1;
+    bus.if_ = 1;
+    cpu.regs.a = 0;
+    step_cycles(&mut cpu, &mut bus);
+    step_cycles(&mut cpu, &mut bus);
+    assert!(cpu.ime());
+    assert!(!cpu.is_halted());
+    assert_eq!(cpu.regs.pc, ORG + 1);
+    step_cycles(&mut cpu, &mut bus);
+    assert_eq!((cpu.regs.pc, cpu.regs.a, bus.if_), (0x0040, 0, 0));
+    step_cycles(&mut cpu, &mut bus);
+    assert_eq!(cpu.regs.pc, ORG + 1);
+    step_cycles(&mut cpu, &mut bus);
+    assert!(cpu.is_halted());
+    assert_eq!(cpu.regs.a, 0);
+}
+
+#[test]
 fn illegal_opcode_locks() {
     let (mut cpu, mut bus) = setup(&[0xD3, 0x00]);
     step_cycles(&mut cpu, &mut bus);

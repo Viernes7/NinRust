@@ -8,6 +8,9 @@ use crate::vdp::{VdpMemory, VdpRegs};
 pub(super) fn overlay_window(regs: &VdpRegs, mem: &VdpMemory, line: u16, a: &mut LayerLine) {
     let (hx, right) = regs.window_h();
     let (vy, bottom) = regs.window_v();
+    // The vertical split is counted in cells of 8 scanlines. In interlace mode 2
+    // a cell is 16 output lines tall (`y = line * 2`), which is still 8 scanlines,
+    // so `line / 8` equals `y / 16` and no mode-specific scaling is needed.
     let cell_line = u32::from(line) / 8;
     let v_in = if bottom {
         cell_line >= vy

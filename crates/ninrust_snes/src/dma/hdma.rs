@@ -42,9 +42,11 @@ impl Dma {
             if c.do_transfer {
                 mclk += PER_BYTE * transfer_line(c, bus);
             }
-            let repeat = c.nltr & 0x80;
-            c.nltr = repeat | ((c.nltr & 0x7F).wrapping_sub(1) & 0x7F);
-            c.do_transfer = repeat != 0;
+            // The hardware decrements the whole 8-bit counter, so the repeat flag is
+            // the borrow target: a header of $80 (repeat, count 0) loses the flag
+            // after the first line and counts 128 lines with a single transfer.
+            c.nltr = c.nltr.wrapping_sub(1);
+            c.do_transfer = c.nltr & 0x80 != 0;
             if c.nltr & 0x7F == 0 {
                 mclk += PER_BYTE * load_entry(c, bus);
             }

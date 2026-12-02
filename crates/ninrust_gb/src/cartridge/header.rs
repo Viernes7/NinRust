@@ -18,6 +18,10 @@ pub enum MbcKind {
     Mbc3,
     /// MBC5, optionally with rumble.
     Mbc5,
+    /// HuC1 (Hudson) with RAM and infrared.
+    Huc1,
+    /// MBC7 (accelerometer and EEPROM).
+    Mbc7,
 }
 
 /// Decoded cartridge header.
@@ -108,6 +112,8 @@ impl CartridgeHeader {
             0x05 | 0x06 => Ok(MbcKind::Mbc2),
             0x0F..=0x13 => Ok(MbcKind::Mbc3),
             0x19..=0x1E => Ok(MbcKind::Mbc5),
+            0x22 => Ok(MbcKind::Mbc7),
+            0xFF => Ok(MbcKind::Huc1),
             _ => Err(CoreError::UnsupportedCartridge(format!(
                 "Cartridge type 0x{t:02X} is not supported."
             ))),

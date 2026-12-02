@@ -7,7 +7,7 @@ use ninrust_core::{
 };
 
 use super::{MdRegion, MegaDrive, SAMPLE_RATE, STATE_VERSION};
-use crate::io::button;
+use crate::io::{adapter_for, button};
 use crate::m68k::M68k;
 use crate::z80::Z80;
 
@@ -53,6 +53,20 @@ fn pad_mask(input: &InputState, player: usize) -> u16 {
         .fold(0, |m, (_, bit)| m | bit)
 }
 
+impl MegaDrive {
+    fn adapter(&self) -> Option<crate::io::AdapterKind> {
+        let h = self.bus.cart.header();
+        adapter_for(&h.io_support, &h.product_code)
+    }
+
+    /// Plugs in the four-player adapter the header (or table) declares.
+    fn attach_adapter(&mut self) {
+        if let Some(kind) = self.adapter() {
+            self.bus.io.attach_multipad(kind);
+        }
+    }
+}
+
 impl System for MegaDrive {
     fn info(&self) -> SystemInfo {
         let frame_rate = if self.region.is_pal() { 49.70 } else { 59.92 };
@@ -63,7 +77,7 @@ impl System for MegaDrive {
             frame_rate,
             sample_rate: SAMPLE_RATE,
             buttons: &BUTTONS,
-            max_players: 2,
+            max_players: 4,
         }
     }
 
@@ -86,8 +100,18 @@ impl System for MegaDrive {
         }
     }
 
+    fn players(&self) -> u8 {
+        if self.adapter().is_some() { 4 } else { 2 }
+    }
+
     fn run_frame(&mut self, input: &InputState) {
-        for port in 0..2 {
+        self.attach_adapter();
+        let ports = if self.bus.io.multipad().is_some() {
+            4
+        } else {
+            2
+        };
+        for port in 0..ports {
             self.bus.io.set_buttons(port, pad_mask(input, port));
         }
         self.bus.set_pointer(input.pointer());
@@ -118,6 +142,8 @@ impl System for MegaDrive {
         self.bus.cart.save_mapper_state(&mut w);
         self.bus.cart.save_eeprom_state(&mut w);
         self.bus.mixer.save_state(&mut w);
+        // Optional trailer: only games with a four-player adapter.
+        self.bus.io.save_multipad_state(&mut w);
         encode_state(
             STATE_VERSION,
             SystemKind::MegaDrive,
@@ -158,6 +184,13 @@ impl System for MegaDrive {
         }
         if header.version >= 4 {
             bus.mixer.load_state(&mut r)?;
+            if let Some(kind) = adapter_for(
+                &bus.cart.header().io_support,
+                &bus.cart.header().product_code,
+            ) {
+                bus.io.attach_multipad(kind);
+                bus.io.load_multipad_state(&mut r)?;
+            }
         }
         self.m68k = m68k;
         self.z80 = z80;

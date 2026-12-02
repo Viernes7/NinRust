@@ -87,8 +87,6 @@ pub struct PathsConfig {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct InputConfig {
-    /// Legacy Game Boy table, still read (F10.6: migrate).
-    pub gameboy: GameBoyKeys,
     /// NES keys.
     pub nes: SystemKeys,
     /// SNES keys.
@@ -106,7 +104,6 @@ pub struct InputConfig {
 impl Default for InputConfig {
     fn default() -> Self {
         Self {
-            gameboy: GameBoyKeys::default(),
             nes: SystemKeys::defaults(KeySystem::Nes),
             snes: SystemKeys::defaults(KeySystem::Snes),
             gb: SystemKeys::defaults(KeySystem::Gb),
@@ -148,66 +145,6 @@ fn table_name(sys: KeySystem) -> &'static str {
         KeySystem::Gbc => "gbc",
         KeySystem::Gba => "gba",
         KeySystem::Genesis => "genesis",
-    }
-}
-
-/// Game Boy key names (egui key names).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct GameBoyKeys {
-    /// D-pad up.
-    pub up: String,
-    /// D-pad down.
-    pub down: String,
-    /// D-pad left.
-    pub left: String,
-    /// D-pad right.
-    pub right: String,
-    /// Button A.
-    pub a: String,
-    /// Button B.
-    pub b: String,
-    /// Select button.
-    pub select: String,
-    /// Start button.
-    pub start: String,
-    /// Left shoulder button (Game Boy Advance only).
-    pub l: String,
-    /// Right shoulder button (Game Boy Advance only).
-    pub r: String,
-    /// Button C (Mega Drive only).
-    #[serde(default = "default_c")]
-    pub c: String,
-    /// Button Z (Mega Drive only).
-    #[serde(default = "default_z")]
-    pub z: String,
-}
-
-fn default_c() -> String {
-    "C".to_string()
-}
-
-fn default_z() -> String {
-    "D".to_string()
-}
-
-impl Default for GameBoyKeys {
-    fn default() -> Self {
-        let s = |v: &str| v.to_string();
-        Self {
-            up: s("ArrowUp"),
-            down: s("ArrowDown"),
-            left: s("ArrowLeft"),
-            right: s("ArrowRight"),
-            a: s("X"),
-            b: s("Z"),
-            select: s("Backspace"),
-            start: s("Enter"),
-            l: s("A"),
-            r: s("S"),
-            c: default_c(),
-            z: default_z(),
-        }
     }
 }
 
@@ -291,30 +228,6 @@ impl Config {
             self.audio.latency_ms = latency;
         }
 
-        let d = &defaults.input.gameboy;
-        let k = &mut self.input.gameboy;
-        let keys = [
-            ("up", &mut k.up, &d.up),
-            ("down", &mut k.down, &d.down),
-            ("left", &mut k.left, &d.left),
-            ("right", &mut k.right, &d.right),
-            ("a", &mut k.a, &d.a),
-            ("b", &mut k.b, &d.b),
-            ("select", &mut k.select, &d.select),
-            ("start", &mut k.start, &d.start),
-            ("l", &mut k.l, &d.l),
-            ("r", &mut k.r, &d.r),
-            ("c", &mut k.c, &d.c),
-            ("z", &mut k.z, &d.z),
-        ];
-        for (name, value, default) in keys {
-            if value.trim().is_empty() {
-                warnings.push(format!(
-                    "input.gameboy.{name} is empty; using \"{default}\"."
-                ));
-                value.clone_from(default);
-            }
-        }
         warnings.extend(self.input.fill_defaults());
         warnings.extend(self.net.sanitize());
         warnings.extend(self.input.fill_defaults());
