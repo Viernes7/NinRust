@@ -33,6 +33,7 @@ pub fn default_keymap(sys: KeySystem) -> KeyMap {
                 ("tilt down", "K"),
                 ("tilt left", "J"),
                 ("tilt right", "L"),
+                ("tilt jump", "U"),
             ]);
             build(&p)
         }

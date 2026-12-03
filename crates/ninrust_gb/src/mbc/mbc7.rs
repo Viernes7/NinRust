@@ -14,6 +14,10 @@ const ACCEL_CLEARED: u16 = 0x8000;
 pub const TILT_MAX: i16 = 0xC0;
 /// Tilt change per frame while moving towards the target.
 const TILT_STEP: i16 = 0x08;
+/// Frames the jump pulse lasts.
+pub const PULSE_FRAMES: u8 = 2;
+/// Y-axis offset from the centre during the jump pulse.
+pub const PULSE_VALUE: i16 = 0xC0;
 
 /// MBC7 register, accelerometer and EEPROM state.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -26,6 +30,8 @@ pub struct Mbc7 {
     accel_y: u16,
     tilt_x: i16,
     tilt_y: i16,
+    z_held: bool,
+    pulse_left: u8,
     last_port: u8,
     eeprom: Eeprom,
 }
@@ -48,6 +54,8 @@ impl Mbc7 {
             accel_y: ACCEL_CLEARED,
             tilt_x: 0,
             tilt_y: 0,
+            z_held: false,
+            pulse_left: 0,
             last_port: 0,
             eeprom: Eeprom::new(),
         }
@@ -107,8 +115,8 @@ impl Mbc7 {
             }
             1 if value == 0xAA && !self.latched => {
                 self.latched = true;
-                self.accel_x = Self::axis_value(self.tilt_x);
-                self.accel_y = Self::axis_value(self.tilt_y);
+                self.accel_x = Self::axis_value(self.effective_tilt(true));
+                self.accel_y = Self::axis_value(self.effective_tilt(false));
             }
             8 => {
                 self.last_port = value;
@@ -117,6 +125,18 @@ impl Mbc7 {
             _ => {}
         }
         true
+    }
+
+    /// Tilt of an axis as the game sees it: the held tilt, or the jump pulse
+    /// on the Y axis.
+    fn effective_tilt(&self, x_axis: bool) -> i16 {
+        if x_axis {
+            self.tilt_x
+        } else if self.pulse_left > 0 {
+            PULSE_VALUE
+        } else {
+            self.tilt_y
+        }
     }
 
     fn axis_value(tilt: i16) -> u16 {
@@ -131,6 +151,12 @@ impl Mbc7 {
     /// - tilt left (`L`): X axis `0x81D0 + 0xC0`
     /// - tilt up/forward (`X`): Y axis `0x81D0 + 0xC0`
     /// - tilt down/back (`Y`): Y axis `0x81D0 - 0xC0`
+    /// - tilt jump (`Z`, on the press edge only): Y axis `0x81D0 + 0xC0` with no
+    ///   ramp for 2 frames, then back to the held tilt. Chosen by testing the
+    ///   game: any Y step (either sign, `0x40` to `0x300`, 1 to 8 frames) makes
+    ///   Kirby jump, while the X axis never does; the smallest reliable pulse
+    ///   that keeps the game's own up direction (`+`) and lasts two latch
+    ///   windows was kept. Kirby wobbles at most 2 px sideways.
     pub fn set_tilt(&mut self, input: &InputState) {
         let held = |b| input.is_pressed(0, b);
         let target = |plus: bool, minus: bool| match (plus, minus) {
@@ -140,6 +166,13 @@ impl Mbc7 {
         };
         self.tilt_x = Self::approach(self.tilt_x, target(held(Button::L), held(Button::R)));
         self.tilt_y = Self::approach(self.tilt_y, target(held(Button::X), held(Button::Y)));
+        let z = held(Button::Z);
+        if z && !self.z_held {
+            self.pulse_left = PULSE_FRAMES;
+        } else {
+            self.pulse_left = self.pulse_left.saturating_sub(1);
+        }
+        self.z_held = z;
     }
 
     fn approach(current: i16, target: i16) -> i16 {
@@ -170,7 +203,11 @@ impl Mbc7 {
         w.write_u8(self.rom_bank);
         w.write_bool(self.key1);
         w.write_bool(self.key2);
-        w.write_bool(self.latched);
+        // Bit 0 latched, bit 1 Z held, bits 2-5 pulse frames left; older
+        // states only wrote 0 or 1 here.
+        w.write_u8(
+            u8::from(self.latched) | u8::from(self.z_held) << 1 | (self.pulse_left & 0x0F) << 2,
+        );
         w.write_u16(self.accel_x);
         w.write_u16(self.accel_y);
         w.write_i16(self.tilt_x);
@@ -184,7 +221,10 @@ impl Mbc7 {
         self.rom_bank = r.read_u8()? & 0x7F;
         self.key1 = r.read_bool()?;
         self.key2 = r.read_bool()?;
-        self.latched = r.read_bool()?;
+        let flags = r.read_u8()?;
+        self.latched = flags & 1 != 0;
+        self.z_held = flags & 2 != 0;
+        self.pulse_left = (flags >> 2) & 0x0F;
         self.accel_x = r.read_u16()?;
         self.accel_y = r.read_u16()?;
         self.tilt_x = r.read_i16()?.clamp(-TILT_MAX, TILT_MAX);

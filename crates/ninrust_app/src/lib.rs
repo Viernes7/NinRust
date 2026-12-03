@@ -35,3 +35,12 @@ pub fn run() -> AppResult<()> {
     }
     Ok(())
 }
+
+/// Returns true when the command line selects the graphical interface
+/// (not help, version, inspect, headless, or an invalid command line).
+pub fn is_gui_invocation() -> bool {
+    matches!(
+        cli::parse(std::env::args_os().skip(1)),
+        Ok(cli::Command::Gui { .. })
+    )
+}

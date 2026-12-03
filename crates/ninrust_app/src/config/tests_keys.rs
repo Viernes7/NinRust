@@ -4,11 +4,12 @@ use super::keys_default::default_keymap;
 use super::*;
 use ninrust_core::{Button, SystemKind};
 
-const TILT: [(&str, Button, &str); 4] = [
+const TILT: [(&str, Button, &str); 5] = [
     ("tilt up", Button::X, "I"),
     ("tilt down", Button::Y, "K"),
     ("tilt left", Button::L, "J"),
     ("tilt right", Button::R, "L"),
+    ("tilt jump", Button::Z, "U"),
 ];
 
 #[test]
@@ -19,6 +20,7 @@ fn gbc_has_tilt_buttons_and_others_do_not() {
         assert!(!KeySystem::Nes.buttons().iter().any(|(l, _)| *l == label));
     }
     assert_eq!(KeySystem::Gb.buttons().len(), 8);
+    assert_eq!(KeySystem::Gbc.buttons().len(), 13);
 }
 
 #[test]

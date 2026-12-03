@@ -1,14 +1,34 @@
-//! Message list shown at the bottom of the window.
+//! Transient status messages overlaid on the screen (no panel, no background).
 
 use std::collections::VecDeque;
+use std::time::{Duration, Instant};
 
-use eframe::egui::{self, RichText};
+use eframe::egui::{self, Align2, Color32, FontId, Id, LayerId, Order, Pos2};
 
 use super::theme;
 use crate::logging;
 
 /// Maximum number of messages kept; the oldest are dropped.
 pub const MAX_MESSAGES: usize = 50;
+
+/// Maximum number of messages drawn at once.
+pub const MAX_VISIBLE: usize = 5;
+/// Time a message stays on screen.
+pub const LIFETIME: Duration = Duration::from_secs(3);
+/// Length of the fade-out at the end of the lifetime.
+pub const FADE: Duration = Duration::from_millis(500);
+
+/// Opacity for a message of the given age; `None` means expired.
+pub fn alpha_for_age(age: Duration) -> Option<f32> {
+    if age >= LIFETIME {
+        return None;
+    }
+    let fade_start = LIFETIME - FADE;
+    if age <= fade_start {
+        return Some(1.0);
+    }
+    Some(((LIFETIME - age).as_secs_f32() / FADE.as_secs_f32()).clamp(0.0, 1.0))
+}
 
 /// Severity of a message.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -28,6 +48,8 @@ pub struct Message {
     pub level: Level,
     /// Text shown to the user.
     pub text: String,
+    /// Creation instant.
+    pub created: Instant,
 }
 
 /// Bounded message list (oldest first).
@@ -50,7 +72,11 @@ impl Messages {
             Level::Warning => logging::warn(&text),
             Level::Error => logging::error(&text),
         }
-        self.items.push_back(Message { level, text });
+        self.items.push_back(Message {
+            level,
+            text,
+            created: Instant::now(),
+        });
         while self.items.len() > MAX_MESSAGES {
             self.items.pop_front();
         }
@@ -91,65 +117,66 @@ impl Messages {
         self.items.iter()
     }
 
-    /// Draws the bottom panel; does nothing when empty.
+    /// Messages younger than the lifetime with their alpha, oldest first,
+    /// at most `MAX_VISIBLE` (the newest ones).
+    pub fn visible_at(&self, now: Instant) -> impl Iterator<Item = (&Message, f32)> {
+        let live: Vec<(&Message, f32)> = self
+            .items
+            .iter()
+            .filter_map(|m| {
+                let age = now.saturating_duration_since(m.created);
+                alpha_for_age(age).map(|a| (m, a))
+            })
+            .collect();
+        let skip = live.len().saturating_sub(MAX_VISIBLE);
+        live.into_iter().skip(skip)
+    }
+
+    /// Draws the visible messages over the screen; does nothing when empty.
     pub fn show(&mut self, ctx: &egui::Context) {
-        if self.is_empty() {
+        let now = Instant::now();
+        self.items
+            .retain(|m| alpha_for_age(now.saturating_duration_since(m.created)).is_some());
+        if self.items.is_empty() {
             return;
         }
-        let mut clear = false;
-        egui::TopBottomPanel::bottom("messages").show(ctx, |ui| {
-            ui.horizontal(|ui| {
-                if ui.button("Clear").clicked() {
-                    clear = true;
-                }
-            });
-            egui::ScrollArea::vertical()
-                .max_height(110.0)
-                .stick_to_bottom(true)
-                .show(ui, |ui| {
-                    for m in self.items.iter() {
-                        let color = match m.level {
-                            Level::Info => theme::TEXT,
-                            Level::Warning => theme::ACCENT,
-                            Level::Error => theme::ERROR,
-                        };
-                        let label = egui::Label::new(RichText::new(&m.text).color(color));
-                        ui.add(label.selectable(true));
-                    }
-                });
-        });
-        if clear {
-            self.clear();
+        let painter = ctx.layer_painter(LayerId::new(Order::Foreground, Id::new("messages")));
+        let font = FontId::proportional(14.0);
+        let line = 18.0;
+        let rect = ctx.screen_rect();
+        let mut y = rect.bottom() - 8.0;
+        let visible: Vec<(&Message, f32)> = self.visible_at(now).collect();
+        for (m, alpha) in visible.iter().rev() {
+            let base = match m.level {
+                Level::Info => theme::TEXT,
+                Level::Warning => theme::ACCENT,
+                Level::Error => theme::ERROR,
+            };
+            let x = rect.left() + 8.0;
+            let shadow = Color32::from_black_alpha((180.0 * alpha) as u8);
+            for (dx, dy) in [(1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0)] {
+                painter.text(
+                    Pos2::new(x + dx, y + dy),
+                    Align2::LEFT_BOTTOM,
+                    &m.text,
+                    font.clone(),
+                    shadow,
+                );
+            }
+            let color = base.gamma_multiply(*alpha);
+            painter.text(
+                Pos2::new(x, y),
+                Align2::LEFT_BOTTOM,
+                &m.text,
+                font.clone(),
+                color,
+            );
+            y -= line;
         }
+        ctx.request_repaint_after(Duration::from_millis(50));
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn keeps_at_most_fifty_in_order() {
-        let mut m = Messages::new();
-        for i in 0..60 {
-            m.info(format!("m{i}"));
-        }
-        assert_eq!(m.len(), MAX_MESSAGES);
-        let texts: Vec<&str> = m.iter().map(|x| x.text.as_str()).collect();
-        assert_eq!(texts.first().copied(), Some("m10"));
-        assert_eq!(texts.last().copied(), Some("m59"));
-    }
-
-    #[test]
-    fn levels_and_clear() {
-        let mut m = Messages::new();
-        assert!(m.is_empty());
-        m.info("a");
-        m.warn("b");
-        m.error("c");
-        let levels: Vec<Level> = m.iter().map(|x| x.level).collect();
-        assert_eq!(levels, vec![Level::Info, Level::Warning, Level::Error]);
-        m.clear();
-        assert!(m.is_empty());
-    }
-}
+#[path = "tests_messages.rs"]
+mod tests_messages;

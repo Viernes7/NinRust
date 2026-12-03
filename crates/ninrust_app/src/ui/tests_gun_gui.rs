@@ -11,6 +11,11 @@ use super::replay_ui::ReplayFlags;
 use super::screen::Screen;
 use crate::config::Config;
 
+/// Window size used by every test. The width is deliberately not a multiple of
+/// the integer-scaled image width (3 x 320 = 960 in a ~676 px tall area), so
+/// black margins always exist at the left and right of the image.
+const WINDOW: egui::Vec2 = vec2(1200.0, 700.0);
+
 /// One frame of the application layout; returns the pointer state it computes.
 fn pass(
     ctx: &egui::Context,
@@ -20,7 +25,7 @@ fn pass(
     focused: bool,
 ) -> PointerState {
     let raw = RawInput {
-        screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(960.0, 700.0))),
+        screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), WINDOW)),
         focused,
         events,
         ..RawInput::default()
@@ -61,6 +66,7 @@ fn button(pos: egui::Pos2, button: PointerButton, pressed: bool) -> Event {
     }
 }
 
+/// `with_messages` shows an overlay message, which must not affect the layout.
 fn setup(with_messages: bool) -> (egui::Context, Screen, Messages) {
     let ctx = egui::Context::default();
     let mut screen = Screen::new();
@@ -103,11 +109,21 @@ fn mouse_over_the_image_is_on_screen_without_messages() {
 }
 
 #[test]
-fn mouse_over_the_image_is_on_screen_with_messages_panel() {
+fn mouse_over_the_image_is_on_screen_with_overlay_messages() {
     let (ctx, mut screen, mut messages) = setup(true);
     let (_, state) = aim_at_centre(&ctx, &mut screen, &mut messages);
     assert!(state.on_screen, "pointer not on screen: {state:?}");
     assert_eq!((state.x, state.y), (160, 112));
+}
+
+#[test]
+fn overlay_messages_do_not_change_the_image_area() {
+    let (ctx_a, mut screen_a, mut messages_a) = setup(false);
+    let (ctx_b, mut screen_b, mut messages_b) = setup(true);
+    aim_at_centre(&ctx_a, &mut screen_a, &mut messages_a);
+    aim_at_centre(&ctx_b, &mut screen_b, &mut messages_b);
+    assert_eq!(screen_a.image_rect(), screen_b.image_rect());
+    assert_eq!(screen_a.area_rect(), screen_b.area_rect());
 }
 
 #[test]

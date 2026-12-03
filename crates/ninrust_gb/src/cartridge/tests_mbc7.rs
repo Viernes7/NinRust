@@ -199,3 +199,84 @@ fn save_state_round_trip() {
     assert_eq!(d.read_ram(0xA050), 0x81);
     assert_eq!(read_word(&mut d, 9), 0xBEEF);
 }
+
+fn frame(c: &mut Cartridge, buttons: &[Button]) -> (u16, u16) {
+    let mut input = InputState::new();
+    for b in buttons {
+        input.press(0, *b);
+    }
+    c.set_tilt(&input);
+    accel(c)
+}
+
+const JUMP: u16 = 0x81D0 + crate::mbc::mbc7::PULSE_VALUE as u16;
+
+#[test]
+fn jump_pulse_lasts_exact_frames_then_returns() {
+    let mut c = cart();
+    for i in 0..crate::mbc::mbc7::PULSE_FRAMES {
+        assert_eq!(frame(&mut c, &[Button::Z]), (0x81D0, JUMP), "frame {i}");
+    }
+    assert_eq!(frame(&mut c, &[Button::Z]), (0x81D0, 0x81D0));
+    assert_eq!(frame(&mut c, &[]), (0x81D0, 0x81D0));
+}
+
+#[test]
+fn jump_pulse_returns_to_held_tilt_and_holding_does_not_repeat() {
+    let mut c = cart();
+    let held = [Button::Z, Button::R];
+    let mut ys = Vec::new();
+    for _ in 0..8 {
+        ys.push(frame(&mut c, &held));
+    }
+    let n = usize::from(crate::mbc::mbc7::PULSE_FRAMES);
+    assert!(ys[..n].iter().all(|&(_, y)| y == JUMP));
+    assert!(ys[n..].iter().all(|&(_, y)| y == 0x81D0));
+    assert_eq!(ys[7].0, 0x81D0 - 0x40);
+    // Releasing and pressing again pulses once more.
+    frame(&mut c, &[]);
+    assert_eq!(frame(&mut c, &[Button::Z]).1, JUMP);
+}
+
+#[test]
+fn jump_pulse_replaces_held_y_tilt_then_resumes_it() {
+    let mut c = cart();
+    for _ in 0..30 {
+        frame(&mut c, &[Button::Y]);
+    }
+    assert_eq!(frame(&mut c, &[Button::Y, Button::Z]).1, JUMP);
+    for _ in 1..crate::mbc::mbc7::PULSE_FRAMES {
+        frame(&mut c, &[Button::Y, Button::Z]);
+    }
+    assert_eq!(frame(&mut c, &[Button::Y, Button::Z]).1, 0x81D0 - 0xC0);
+}
+
+#[test]
+fn save_state_keeps_pulse_mid_flight() {
+    let mut c = cart();
+    frame(&mut c, &[Button::Z]);
+    let mut w = StateWriter::new();
+    c.save_state(&mut w);
+    let bytes = w.into_bytes();
+    let mut d = cart();
+    d.load_state(&mut StateReader::new(&bytes)).unwrap();
+    // The pulse continues and Z being held does not restart it.
+    assert_eq!(frame(&mut d, &[Button::Z]).1, JUMP);
+    assert_eq!(frame(&mut d, &[Button::Z]).1, 0x81D0);
+    assert_eq!(frame(&mut d, &[Button::Z]).1, 0x81D0);
+}
+
+#[test]
+fn state_written_before_the_pulse_still_loads() {
+    let c = cart();
+    let mut w = StateWriter::new();
+    c.save_state(&mut w);
+    let mut bytes = w.into_bytes();
+    // Old layout: the latch flag was a plain 0/1 byte (offset 4 after bank, keys).
+    assert_eq!(bytes[3], 0);
+    bytes[3] = 1;
+    let mut d = cart();
+    d.load_state(&mut StateReader::new(&bytes)).unwrap();
+    assert_eq!(frame(&mut d, &[]), (0x81D0, 0x81D0));
+    assert_eq!(frame(&mut d, &[Button::Z]).1, JUMP);
+}

@@ -54,8 +54,9 @@ static NES_GB: [(&str, Button); 8] = pad([
     ("select", Button::Select),
     ("start", Button::Start),
 ]);
-// The Game Boy Color table adds the MBC7 tilt keys, read by the core as X/Y/L/R.
-static GBC: [(&str, Button); 12] = pad([
+// The Game Boy Color table adds the MBC7 tilt keys, read by the core as X/Y/L/R,
+// and the tilt jump pop, read as Z.
+static GBC: [(&str, Button); 13] = pad([
     ("a", Button::A),
     ("b", Button::B),
     ("select", Button::Select),
@@ -64,6 +65,7 @@ static GBC: [(&str, Button); 12] = pad([
     ("tilt down", Button::Y),
     ("tilt left", Button::L),
     ("tilt right", Button::R),
+    ("tilt jump", Button::Z),
 ]);
 static GBA: [(&str, Button); 10] = pad([
     ("a", Button::A),
