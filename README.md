@@ -1,6 +1,18 @@
 # NinRust
+<center>
 
-An educational, offline multi-system emulator written in Rust (2024 edition) for Windows 10/11 x64. The program's interface is in English.
+![NinRust](NinRust.png)
+
+Emulator for NES, SNES, GB (Game Boy), GBC (Game Boy Color), GBA (Game Boy Advance), Mega Drive (Genesis), local multiplayer for 2 players and up to 4 players via LAN (depending on the game). Developed in Rust.
+
+    [Download](https://github.com/Viernes7/NinRust/releases/tag/Rar)
+
+</center>
+
+
+An educational, offline multi-system emulator written in Rust (2024 edition) for Windows 10/11 x64.
+
+
 
 ## Systems
 
