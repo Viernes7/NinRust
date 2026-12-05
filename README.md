@@ -1,5 +1,5 @@
 # NinRust
-<center>
+<div align="center">
 
 ![NinRust](NinRust.png)
 
@@ -8,7 +8,7 @@ Emulator for NES, SNES, GB (Game Boy), GBC (Game Boy Color), GBA (Game Boy Advan
 [Download](https://github.com/Viernes7/NinRust/releases/tag/Rar)
 
     
-</center>
+</div>
 
 
 
