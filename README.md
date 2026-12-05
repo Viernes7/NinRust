@@ -1,6 +1,7 @@
-# NinRust
-<div align="center">
 
+<div align="center">
+# NinRust
+    
 ![NinRust](NinRust.png)
 
 Emulator for NES, SNES, GB (Game Boy), GBC (Game Boy Color), GBA (Game Boy Advance), Mega Drive (Genesis), local multiplayer for 2 players and up to 4 players via LAN (depending on the game). Developed in Rust.
